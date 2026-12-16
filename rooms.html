@@ -27,27 +27,10 @@
   <p id="joinMessage"></p>
 </div>
 
-<script>
-function createRoom() {
-  const characters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "";
+<p style="text-align:center">
+  <a href="index.html">Zur Startseite</a>
+</p>
 
-  for (let i = 0; i < 6; i++) {
-    code += characters[Math.floor(Math.random() * characters.length)];
-  }
-
-  document.getElementById("createdRoom").textContent =
-    "Dein Raumcode: " + code;
-}
-
-function joinRoom() {
-  const code = document.getElementById("roomCode").value.trim();
-
-  document.getElementById("joinMessage").textContent =
-    code ? "Raumcode eingegeben: " + code : "Bitte einen Raumcode eingeben.";
-}
-</script>
-
+<script src="script.js"></script>
 </body>
 </html>
-
