@@ -1,1 +1,54 @@
 
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #11131c;
+  color: white;
+}
+
+header {
+  text-align: center;
+  padding: 45px 20px;
+}
+
+h1 {
+  color: #a78bfa;
+  font-size: 46px;
+}
+
+.card {
+  background: #202333;
+  border: 1px solid #a78bfa;
+  border-radius: 18px;
+  padding: 25px;
+  margin: 20px auto;
+  max-width: 380px;
+}
+
+button {
+  background: #a78bfa;
+  color: #11131c;
+  border: none;
+  padding: 13px 25px;
+  border-radius: 10px;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+button:hover {
+  opacity: 0.85;
+}
+
+input {
+  width: 100%;
+  padding: 13px;
+  margin: 8px 0;
+  border-radius: 9px;
+  border: 1px solid #a78bfa;
+  background: #11131c;
+  color: white;
+}
