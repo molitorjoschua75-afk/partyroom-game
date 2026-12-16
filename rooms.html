@@ -1,1 +1,53 @@
 
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PartyRoom – Räume</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>PartyRoom</h1>
+  <p>Spiele gemeinsam mit deinen Freunden!</p>
+</header>
+
+<div class="card">
+  <h2>Raum erstellen</h2>
+  <button onclick="createRoom()">Raum erstellen</button>
+  <p id="createdRoom"></p>
+</div>
+
+<div class="card">
+  <h2>Raum beitreten</h2>
+  <input id="roomCode" placeholder="Raumcode eingeben">
+  <button onclick="joinRoom()">Beitreten</button>
+  <p id="joinMessage"></p>
+</div>
+
+<script>
+function createRoom() {
+  const characters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+
+  for (let i = 0; i < 6; i++) {
+    code += characters[Math.floor(Math.random() * characters.length)];
+  }
+
+  document.getElementById("createdRoom").textContent =
+    "Dein Raumcode: " + code;
+}
+
+function joinRoom() {
+  const code = document.getElementById("roomCode").value.trim();
+
+  document.getElementById("joinMessage").textContent =
+    code ? "Raumcode eingegeben: " + code : "Bitte einen Raumcode eingeben.";
+}
+</script>
+
+</body>
+</html>
+
