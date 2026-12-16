@@ -1,6 +1,4 @@
 
-// PartyRoom – Grundfunktionen
-
 function generateRoomCode() {
   const characters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
@@ -12,4 +10,23 @@ function generateRoomCode() {
   return code;
 }
 
-console.log("PartyRoom ist bereit!");
+function createRoom() {
+  const code = generateRoomCode();
+
+  document.getElementById("createdRoom").textContent =
+    "Dein Raumcode: " + code;
+}
+
+function joinRoom() {
+  const code = document.getElementById("roomCode").value.trim();
+
+  const message = document.getElementById("joinMessage");
+
+  if (!code) {
+    message.textContent = "Bitte gib einen Raumcode ein!";
+    return;
+  }
+
+  message.textContent =
+    "Raumcode " + code + " eingegeben. Online-Räume kommen noch!";
+}
