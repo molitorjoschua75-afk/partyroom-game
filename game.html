@@ -3,39 +3,34 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PartyRoom – Zeichnen und Raten</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PartyRoom – Zeichnen & Raten</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#100b20;color:white;font-family:Arial,sans-serif;padding:18px}
+body{margin:0;padding:18px;background:#100b20;color:white;font-family:Arial}
 main{max-width:1000px;margin:auto}
 .card{background:#211638;border:1px solid #49346c;border-radius:16px;padding:18px;margin:14px 0}
-h1,h2{margin-top:0}
 button,input,select{padding:12px;border:0;border-radius:9px;font-size:15px}
 button{background:#9060e8;color:white;font-weight:bold;cursor:pointer;margin:4px}
-button:disabled{opacity:.35;cursor:not-allowed}
 input,select{background:#35264e;color:white}
-canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:none;display:block}
-.colors{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
-.color{width:29px;height:29px;border:2px solid white;border-radius:50%;padding:0}
-#messages{height:190px;overflow:auto;background:#160f27;padding:10px;border-radius:9px}
-.message{padding:6px;border-bottom:1px solid #44345d}
-.muted{color:#c3b4dc}
+canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:none}
 .hidden{display:none!important}
-#wordBox{background:#3a245b;padding:12px;border-radius:10px}
+.colors{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.color{width:30px;height:30px;border:2px solid white;border-radius:50%;padding:0}
+#messages{height:170px;overflow:auto;background:#160f27;padding:10px;border-radius:9px}
+.muted{color:#c3b4dc}
 </style>
 </head>
 <body>
 <main>
 <h1>🎨 Zeichnen und Raten</h1>
-<p class="muted" id="roomInfo">Raum wird geladen ...</p>
+<p id="roomInfo">Lade Raum ...</p>
 
 <section class="card" id="rules">
 <h2>Spielregeln</h2>
-<p>Jeder Spieler zeichnet einmal pro Runde. Die anderen versuchen, das geheime Wort zu erraten.</p>
-<p>Der erste richtige Tipp bringt 10 Punkte, weitere richtige Tipps 5 Punkte.</p>
-<p>Nur der Zeichner sieht das geheime Wort und darf zeichnen.</p>
+<p>Jeder Spieler zeichnet einmal pro Runde. Die anderen raten das geheime Wort.</p>
+<p>Erster richtiger Tipp: 10 Punkte. Weitere richtige Tipps: 5 Punkte.</p>
 <div id="hostSettings" class="hidden">
 <label>Runden:
 <select id="roundCount">
@@ -46,47 +41,42 @@ canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:
 </label>
 <button id="startGame">Spiel starten</button>
 </div>
-<p id="waiting" class="muted">Warte auf den Host ...</p>
+<p id="waiting">Warte auf den Host ...</p>
 </section>
 
 <section class="card hidden" id="gameArea">
-<h2 id="roundLabel">Runde</h2>
+<h2 id="roundLabel"></h2>
 <p id="turnLabel"></p>
 <p id="timer"></p>
 
 <div id="wordBox" class="hidden">
 <h3>Dein geheimes Wort</h3>
-<input id="secretWord" maxlength="40" placeholder="Geheimes Wort eingeben">
+<input id="secretWord" maxlength="40" placeholder="Wort eingeben">
 <button id="submitWord">Zeichnen starten</button>
 </div>
 
 <div id="drawingArea" class="hidden">
 <canvas id="canvas" width="1000" height="420"></canvas>
 <div class="colors" id="colors"></div>
-<button id="clearCanvas">Leinwand leeren</button>
+<button id="clearCanvas">Leeren</button>
 <button id="finishTurn">Fertig</button>
 </div>
 
 <div id="guessArea" class="hidden">
-<h3>Dein Tipp</h3>
+<h3>Dein privater Tipp</h3>
 <form id="guessForm">
-<input id="guessInput" maxlength="80" placeholder="Was wird gezeichnet?" required>
+<input id="guessInput" maxlength="80" placeholder="Dein Tipp" required>
 <button>Raten</button>
 </form>
-<p id="guessFeedback" class="muted"></p>
-</div>
-
-<div id="privateMessages">
-<h3>Deine Tipps</h3>
-<div id="messages"></div>
+<p id="guessFeedback"></p>
 </div>
 </section>
 
 <section class="card hidden" id="results">
 <h2>🏆 Punktestand</h2>
 <div id="scoreList"></div>
-<p id="resultCountdown"></p>
-<button id="nextTurn">Nächster Spieler (Host)</button>
+<p id="countdown"></p>
+<button id="nextTurn">Nächster Spieler</button>
 </section>
 
 <section class="card hidden" id="finished">
@@ -102,22 +92,15 @@ const URL="https://scmxjahrjhtxlzlficfq.supabase.co";
 const KEY="sb_publishable_I7GOyo-747w2kzp2KYY6Pg_E04IiWrx";
 const db=supabase.createClient(URL,KEY);
 const code=new URLSearchParams(location.search).get("code");
-
-let user=null,room=null,session=null,turn=null;
-let isHost=false,isDrawer=false,color="#111111";
-let channel=null,lastDrawingId=null;
-let timerInterval=null,pollInterval=null;
-let lastPhase="";
-
 const $=id=>document.getElementById(id);
-const show=(id,on=true)=>$(id).classList.toggle("hidden",!on);
+const show=(id,v)=>$(id).classList.toggle("hidden",!v);
 
-const palette=[
-"#111111","#ffffff","#ff0000","#ff7b00","#ffdd00",
+let user,room,session,turn,isHost=false,isDrawer=false;
+let channel,poll,timer,color="#111111";
+const palette=["#111111","#ffffff","#ff0000","#ff7b00","#ffdd00",
 "#7dff00","#00c853","#00d9b0","#00c8ff","#0066ff",
 "#6633ff","#a000ff","#ff00bb","#ff77bb","#795548",
-"#999999","#555555","#9bffdd","#ffb3b3","#b9a0ff"
-];
+"#999999","#555555","#9bffdd","#ffb3b3","#b9a0ff"];
 
 palette.forEach(c=>{
  const b=document.createElement("button");
@@ -127,7 +110,6 @@ palette.forEach(c=>{
 });
 
 async function init(){
- if(!code)throw Error("Raumcode fehlt");
  const {data:{session:s}}=await db.auth.getSession();
  if(!s)throw Error("Bitte zuerst anmelden");
  user=s.user;
@@ -136,42 +118,31 @@ async function init(){
  .select("*").eq("code",code).single();
  if(error)throw error;
  room=r;isHost=room.host_id===user.id;
-
- $("roomInfo").textContent="Raumcode: "+code;
+ $("roomInfo").textContent="Raum: "+code;
  show("hostSettings",isHost);
- $("waiting").textContent=isHost?"Du kannst das Spiel starten.":"Warte auf den Host ...";
-
- const {data:member}=await db.from("room_members")
- .select("id").eq("room_id",room.id).eq("user_id",user.id).maybeSingle();
-
- if(!member&&!isHost)throw Error("Du bist nicht Mitglied dieses Raums");
 
  $("startGame").onclick=startGame;
  $("submitWord").onclick=submitWord;
  $("finishTurn").onclick=finishTurn;
  $("nextTurn").onclick=nextTurn;
- $("clearCanvas").onclick=clearCanvas;
- $("leave").onclick=()=>location.href="lobby.html?code="+encodeURIComponent(code);
+ $("leave").onclick=()=>location.href="lobby.html?code="+code;
  $("guessForm").onsubmit=submitGuess;
+ $("clearCanvas").onclick=clearCanvas;
 
- channel=db.channel("partyroom-"+room.id)
- .on("broadcast",{event:"draw"},({payload})=>{
-   if(payload.user!==user.id)drawRemote(payload);
+ channel=db.channel("draw-"+room.id)
+ .on("broadcast",{event:"stroke"},({payload})=>{
+  if(payload.user!==user.id)drawLine(payload);
  })
- .subscribe();
+ .on("broadcast",{event:"clear"},()=>{
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+ }).subscribe();
 
  await refresh();
- pollInterval=setInterval(refresh,1500);
-}
-function norm(s){
- return s.toLocaleLowerCase("de")
- .normalize("NFD").replace(/[\u0300-\u036f]/g,"")
- .replace(/[^a-z0-9]/g,"");
+ poll=setInterval(refresh,1500);
 }
 async function startGame(){
- const rounds=Number($("roundCount").value);
  const {error}=await db.rpc("start_party_game",{
-  p_room_id:room.id,p_rounds:rounds
+  p_room_id:room.id,p_rounds:Number($("roundCount").value)
  });
  if(error)return alert(error.message);
  await refresh();
@@ -188,13 +159,12 @@ async function refresh(){
  show("results",session.phase==="results");
  show("finished",session.phase==="finished");
 
- if(session.phase==="waiting")return;
  if(session.phase==="finished"){
-  await loadScores("finalScores");return;
+  await scores("finalScores");return;
  }
+ if(session.phase==="waiting")return;
 
- const players=session.players||[];
- const drawer=players[session.current_player_index-1];
+ const drawer=session.players[session.current_player_index-1];
  isDrawer=drawer===user.id;
  $("roundLabel").textContent="Runde "+session.current_round+" / "+session.total_rounds;
  $("turnLabel").textContent=isDrawer?"Du bist dran!":"Ein Mitspieler zeichnet.";
@@ -203,21 +173,24 @@ async function refresh(){
   show("wordBox",isDrawer);
   show("drawingArea",false);
   show("guessArea",false);
-  $("turnLabel").textContent=isDrawer?"Gib dein geheimes Wort ein.":"Warte auf das geheime Wort des Zeichners.";
+  return;
  }
+
  if(session.phase==="drawing"){
   show("wordBox",false);
   show("drawingArea",isDrawer);
   show("guessArea",!isDrawer);
   await loadTurn();
  }
+
  if(session.phase==="results"){
-  show("drawingArea",false);show("guessArea",false);
-  await loadScores("scoreList");
-  const remaining=Math.max(0,Math.ceil((new Date(session.deadline)-Date.now())/1000));
-  $("resultCountdown").textContent="Nächster Zug in "+remaining+" Sekunden";
+  show("drawingArea",false);
+  show("guessArea",false);
+  await scores("scoreList");
+  const seconds=Math.max(0,Math.ceil((new Date(session.deadline)-Date.now())/1000));
+  $("countdown").textContent="Nächster Zug in "+seconds+" Sekunden";
   show("nextTurn",isHost);
-  if(isHost&&remaining===0)await nextTurn();
+  if(isHost&&seconds===0)await nextTurn();
  }
 }
 async function loadTurn(){
@@ -231,8 +204,8 @@ async function loadTurn(){
 }
 async function submitWord(){
  const word=$("secretWord").value.trim();
- if(!word)return alert("Gib ein Wort ein.");
- const {data,error}=await db.rpc("submit_secret_word",{
+ if(!word)return alert("Bitte Wort eingeben");
+ const {error}=await db.rpc("submit_secret_word",{
   p_room_id:room.id,p_word:word
  });
  if(error)return alert(error.message);
@@ -241,14 +214,14 @@ async function submitWord(){
 }
 async function submitGuess(e){
  e.preventDefault();
+ if(!turn)return;
  const guess=$("guessInput").value.trim();
- if(!guess||!turn)return;
  const {data,error}=await db.rpc("submit_guess",{
   p_turn_id:turn.id,p_guess:guess
  });
- if(error){$("guessFeedback").textContent=error.message;return;}
+ if(error)return $("guessFeedback").textContent=error.message;
  $("guessFeedback").textContent=data.correct?
-  "Richtig! +"+data.points+" Punkte":"Leider falsch.";
+ "Richtig! +"+data.points+" Punkte":"Leider falsch.";
  $("guessInput").value="";
 }
 async function finishTurn(){
@@ -257,61 +230,52 @@ async function finishTurn(){
  await refresh();
 }
 async function nextTurn(){
- const fn=session.phase==="results"?"continue_party_game":"advance_turn";
- const {error}=await db.rpc(fn,{p_room_id:room.id});
+ const {error}=await db.rpc("continue_party_game",{p_room_id:room.id});
  if(error)return alert(error.message);
  await refresh();
 }
-async function loadScores(target){
+async function scores(target){
  const {data,error}=await db.rpc("get_game_scores",{p_room_id:room.id});
- if(error){$(target).textContent=error.message;return;}
+ if(error)return $(target).textContent=error.message;
  $(target).innerHTML="";
  (data||[]).forEach((p,i)=>{
-  const div=document.createElement("p");
-  div.textContent=(i+1)+". "+p.username+" – "+p.points+" Punkte";
-  $(target).appendChild(div);
+  const row=document.createElement("p");
+  row.textContent=(i+1)+". "+p.username+" – "+p.points+" Punkte";
+  $(target).appendChild(row);
  });
 }
+
 const canvas=$("canvas"),ctx=canvas.getContext("2d");
 let drawing=false,last=null;
-function pos(e){
+function point(e){
  const r=canvas.getBoundingClientRect();
- return {
-  x:(e.clientX-r.left)*canvas.width/r.width,
-  y:(e.clientY-r.top)*canvas.height/r.height
- };
+ return {x:(e.clientX-r.left)*canvas.width/r.width,
+ y:(e.clientY-r.top)*canvas.height/r.height};
 }
-canvas.addEventListener("pointerdown",e=>{
- if(!isDrawer||session?.phase!=="drawing")return;
- drawing=true;last=pos(e);
-});
-canvas.addEventListener("pointermove",e=>{
+function drawLine(p){
+ ctx.strokeStyle=p.color;ctx.lineWidth=5;ctx.lineCap="round";
+ ctx.beginPath();ctx.moveTo(p.x1,p.y1);ctx.lineTo(p.x2,p.y2);ctx.stroke();
+}
+canvas.onpointerdown=e=>{
+ if(!isDrawer||session.phase!=="drawing")return;
+ drawing=true;last=point(e);
+};
+canvas.onpointermove=e=>{
  if(!drawing||!isDrawer)return;
- const p=pos(e);
- drawLine(last,p,color);
- channel.send({type:"broadcast",event:"draw",payload:{
-  user:user.id,x1:last.x,y1:last.y,x2:p.x,y2:p.y,color
- }});
+ const p=point(e);
+ const stroke={user:user.id,x1:last.x,y1:last.y,x2:p.x,y2:p.y,color};
+ drawLine(stroke);
+ channel.send({type:"broadcast",event:"stroke",payload:stroke});
  last=p;
-});
-window.addEventListener("pointerup",()=>drawing=false);
-function drawLine(a,b,c){
- ctx.strokeStyle=c;ctx.lineWidth=5;ctx.lineCap="round";
- ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
-}
-function drawRemote(p){
- drawLine({x:p.x1,y:p.y1},{x:p.x2,y:p.y2},p.color);
-}
-async function clearCanvas(){
+};
+window.onpointerup=()=>drawing=false;
+
+function clearCanvas(){
  if(!isDrawer)return;
  ctx.clearRect(0,0,canvas.width,canvas.height);
  channel.send({type:"broadcast",event:"clear",payload:{user:user.id}});
 }
-async function boot(){
- try{await init();}
- catch(e){alert(e.message||"Fehler");}
-}
-boot();
+init().catch(e=>alert(e.message));
 </script>
 </body>
 </html>
