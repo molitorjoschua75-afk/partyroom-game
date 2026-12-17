@@ -19,22 +19,23 @@ canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:
 .hidden{display:none!important}
 .colors{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
 .color{width:30px;height:30px;border:2px solid white;border-radius:50%;padding:0}
-#messages{height:180px;overflow:auto;background:#160f27;padding:10px;border-radius:9px}
+#messages{height:150px;overflow:auto;background:#160f27;padding:10px;border-radius:9px}
 .message{padding:7px;border-bottom:1px solid #44345d}
 #wordBox{background:#39255b;padding:15px;border-radius:10px}
-#timer{font-size:20px;font-weight:bold}
+#connection{color:#c3b4dc}
+#countdown{font-size:20px;font-weight:bold}
 </style>
 </head>
 <body>
 <main>
 <h1>🎨 Zeichnen und Raten</h1>
 <p id="roomInfo">Lade Raum ...</p>
-<p id="connection">Verbinde mit Spiel ...</p>
+<p id="connection">Verbinde ...</p>
 
 <section class="card" id="rules">
 <h2>Spielregeln</h2>
 <p>Jeder Spieler zeichnet einmal pro Runde.</p>
-<p>Die anderen Spieler müssen das geheime Wort erraten.</p>
+<p>Alle anderen sehen die Zeichnung live und raten das Wort.</p>
 <p>Erster richtiger Tipp: 10 Punkte. Weitere richtige Tipps: 5 Punkte.</p>
 <div id="hostSettings" class="hidden">
 <label>Rundenanzahl:
@@ -52,7 +53,6 @@ canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:
 <section class="card hidden" id="gameArea">
 <h2 id="roundLabel"></h2>
 <p id="turnLabel"></p>
-<p id="timer"></p>
 
 <div id="wordBox" class="hidden">
 <h3>Dein geheimes Wort</h3>
@@ -60,11 +60,15 @@ canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:
 <button id="submitWord">Zeichnen starten</button>
 </div>
 
+<!-- Die Zeichenfläche ist für ALLE sichtbar -->
 <div id="drawingArea" class="hidden">
 <canvas id="canvas" width="1000" height="420"></canvas>
+
+<div id="drawerTools" class="hidden">
 <div class="colors" id="colors"></div>
 <button id="clearCanvas">Leeren</button>
 <button id="finishTurn">Fertig</button>
+</div>
 </div>
 
 <div id="guessArea" class="hidden">
@@ -83,10 +87,11 @@ canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:
 </section>
 
 <section class="card hidden" id="results">
-<h2>🏆 Punktestand</h2>
+<h2>🏆 Zwischenstand</h2>
+<p id="roundFinished"></p>
 <div id="scoreList"></div>
 <p id="countdown"></p>
-<button id="nextTurn">Nächster Spieler</button>
+<button id="nextTurn">Nächster Spieler / nächste Runde starten</button>
 </section>
 
 <section class="card hidden" id="finished">
@@ -113,7 +118,7 @@ let refreshing=false;
 let channelReady=false;
 let lastPhase="";
 let lastTurnId=null;
-let timerId=null;
+let movingNext=false;
 
 const palette=[
 "#111111","#ffffff","#ff0000","#ff7b00","#ffdd00",
@@ -147,6 +152,7 @@ async function init(){
 
  $("roomInfo").textContent="Raumcode: "+code;
  show("hostSettings",isHost);
+ show("nextTurn",isHost);
 
  $("startGame").onclick=startGame;
  $("submitWord").onclick=submitWord;
@@ -156,19 +162,16 @@ async function init(){
  $("leave").onclick=()=>location.href="lobby.html?code="+encodeURIComponent(code);
  $("guessForm").onsubmit=submitGuess;
 
- // Alle Spieler benutzen denselben Raum-Kanal.
  channel=db.channel("partyroom-game-"+room.id,{
   config:{broadcast:{self:false}}
  });
 
  channel
- .on("broadcast",{event:"stroke"},event=>{
-  const p=event.payload;
-  if(p && p.user!==user.id)drawLine(p);
+ .on("broadcast",{event:"stroke"},({payload})=>{
+  if(payload && payload.user!==user.id)drawLine(payload);
  })
- .on("broadcast",{event:"clear"},event=>{
-  const p=event.payload;
-  if(p && p.user!==user.id)clearLocalCanvas();
+ .on("broadcast",{event:"clear"},({payload})=>{
+  if(payload && payload.user!==user.id)clearLocalCanvas();
  })
  .subscribe(status=>{
   channelReady=status==="SUBSCRIBED";
@@ -178,7 +181,7 @@ async function init(){
  });
 
  await refresh();
- setInterval(refresh,1200);
+ setInterval(refresh,1000);
 }
 
 async function sendLive(event,payload){
@@ -192,15 +195,14 @@ async function sendLive(event,payload){
   payload
  });
  if(result!=="ok"){
-  $("connection").textContent="Fehler beim Senden: "+result;
+  $("connection").textContent="Übertragungsfehler: "+result;
  }
 }
 
 async function startGame(){
- const rounds=Number($("roundCount").value);
  const {error}=await db.rpc("start_party_game",{
   p_room_id:room.id,
-  p_rounds:rounds
+  p_rounds:Number($("roundCount").value)
  });
  if(error)return alert(error.message);
  await refresh();
@@ -216,7 +218,6 @@ async function refresh(){
 
   if(error)throw error;
   if(!data)return;
-
   session=data;
 
   show("rules",session.phase==="waiting");
@@ -224,7 +225,10 @@ async function refresh(){
   show("results",session.phase==="results");
   show("finished",session.phase==="finished");
 
-  if(session.phase==="waiting")return;
+  if(session.phase==="waiting"){
+   show("waiting",true);
+   return;
+  }
 
   if(session.phase==="finished"){
    await loadScores("finalScores");
@@ -237,12 +241,14 @@ async function refresh(){
   $("roundLabel").textContent=
    "Runde "+session.current_round+" / "+session.total_rounds;
 
-  $("turnLabel").textContent=isDrawer?
-   "Du bist an der Reihe!":"Ein Mitspieler zeichnet.";
-
   if(session.phase==="word"){
+   $("turnLabel").textContent=isDrawer?
+    "Du bist dran! Gib dein geheimes Wort ein.":
+    "Ein Mitspieler überlegt sich ein Wort.";
+
    show("wordBox",isDrawer);
    show("drawingArea",false);
+   show("drawerTools",false);
    show("guessArea",false);
    show("privateMessages",false);
 
@@ -250,14 +256,21 @@ async function refresh(){
     clearLocalCanvas();
     $("messages").innerHTML="";
    }
-
-   $("turnLabel").textContent=isDrawer?
-    "Gib dein geheimes Wort ein.":"Warte auf den Zeichner.";
   }
 
   if(session.phase==="drawing"){
+   $("turnLabel").textContent=isDrawer?
+    "Du zeichnest! Die anderen müssen raten.":
+    "Du bist Zuschauer. Rate das geheime Wort!";
+
    show("wordBox",false);
-   show("drawingArea",isDrawer);
+
+   // WICHTIG: Alle Spieler sehen die Zeichenfläche.
+   show("drawingArea",true);
+
+   // Nur der Zeichner bekommt die Zeichenwerkzeuge.
+   show("drawerTools",isDrawer);
+
    show("guessArea",!isDrawer);
    show("privateMessages",!isDrawer);
 
@@ -272,18 +285,28 @@ async function refresh(){
 
   if(session.phase==="results"){
    show("drawingArea",false);
+   show("wordBox",false);
    show("guessArea",false);
    show("privateMessages",false);
+   show("drawerTools",false);
+
+   $("roundFinished").textContent=
+    "Spieler "+session.current_player_index+
+    " von "+session.players.length+" ist fertig.";
 
    await loadScores("scoreList");
 
    const seconds=Math.max(0,
     Math.ceil((new Date(session.deadline)-Date.now())/1000));
 
-   $("countdown").textContent="Nächster Zug in "+seconds+" Sekunden";
-   show("nextTurn",isHost);
+   $("countdown").textContent=seconds>0?
+    "Automatisch weiter in "+seconds+" Sekunden":
+    "Der nächste Zug kann starten.";
 
-   if(isHost&&seconds===0){
+   show("nextTurn",isHost);
+   $("nextTurn").textContent="Nächster Spieler / nächste Runde starten";
+
+   if(isHost && seconds===0 && !movingNext){
     await nextTurn();
    }
   }
@@ -349,14 +372,14 @@ async function submitGuess(e){
   "Richtig! +"+data.points+" Punkte":"Falsch");
 
  $("messages").appendChild(line);
-
  $("guessFeedback").textContent=data.correct?
   "Richtig! +"+data.points+" Punkte":"Leider falsch.";
-
  $("guessInput").value="";
 }
 
 async function finishTurn(){
+ if(!isDrawer)return;
+
  const {error}=await db.rpc("finish_turn",{
   p_room_id:room.id
  });
@@ -366,15 +389,24 @@ async function finishTurn(){
 }
 
 async function nextTurn(){
- const fn=session.phase==="results"?
-  "continue_party_game":"advance_turn";
+ if(!isHost || movingNext || session?.phase!=="results")return;
 
- const {error}=await db.rpc(fn,{
-  p_room_id:room.id
- });
+ movingNext=true;
+ $("nextTurn").disabled=true;
 
- if(error)return alert(error.message);
- await refresh();
+ try{
+  const {error}=await db.rpc("continue_party_game",{
+   p_room_id:room.id
+  });
+
+  if(error)throw error;
+  await refresh();
+ }catch(e){
+  alert(e.message);
+ }finally{
+  movingNext=false;
+  $("nextTurn").disabled=false;
+ }
 }
 
 async function loadScores(target){
@@ -388,24 +420,21 @@ async function loadScores(target){
  }
 
  $(target).innerHTML="";
-
- (data||[]).forEach((p,i)=>{
+ (data||[]).sort((a,b)=>b.points-a.points).forEach((p,i)=>{
   const row=document.createElement("p");
   row.textContent=(i+1)+". "+p.username+" – "+p.points+" Punkte";
   $(target).appendChild(row);
  });
 }
 
-// Zeichenfläche
+// Gemeinsame Zeichenfläche
 const canvas=$("canvas");
 const ctx=canvas.getContext("2d");
-
 let drawing=false;
 let last=null;
 
 function getPoint(e){
  const r=canvas.getBoundingClientRect();
-
  return {
   x:(e.clientX-r.left)*canvas.width/r.width,
   y:(e.clientY-r.top)*canvas.height/r.height
@@ -424,19 +453,16 @@ function drawLine(p){
 }
 
 canvas.addEventListener("pointerdown",e=>{
- if(!isDrawer||session?.phase!=="drawing")return;
- if(!channelReady)return;
-
+ if(!isDrawer || session?.phase!=="drawing" || !channelReady)return;
  drawing=true;
  last=getPoint(e);
  canvas.setPointerCapture(e.pointerId);
 });
 
 canvas.addEventListener("pointermove",async e=>{
- if(!drawing||!isDrawer)return;
+ if(!drawing || !isDrawer)return;
 
  const p=getPoint(e);
-
  const stroke={
   user:user.id,
   x1:last.x,
@@ -448,7 +474,6 @@ canvas.addEventListener("pointermove",async e=>{
 
  drawLine(stroke);
  last=p;
-
  await sendLive("stroke",stroke);
 });
 
@@ -467,7 +492,6 @@ function clearLocalCanvas(){
 
 async function clearCanvas(){
  if(!isDrawer)return;
-
  clearLocalCanvas();
  await sendLive("clear",{user:user.id});
 }
