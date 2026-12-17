@@ -1,1 +1,223 @@
 
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PartyRoom – Lobby</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+  <main class="lobby">
+    <h1>🎨 PartyRoom</h1>
+    <h2>Deine Lobby</h2>
+
+    <p>Lobby-Code: <strong id="roomCode">Lädt...</strong></p>
+
+    <h3>Mitglieder</h3>
+    <div id="members">Lädt...</div>
+
+    <h3>Spiel auswählen</h3>
+    <div class="game">
+      🎨 Zeichnen und Raten
+    </div>
+
+    <p id="status">Warte auf den Host...</p>
+
+    <button id="startButton" onclick="startGame()" hidden>
+      Spiel starten
+    </button>
+
+    <button onclick="leaveLobby()">
+      Lobby verlassen
+    </button>
+
+    <p id="message"></p>
+  </main>
+
+<script>
+const client = supabase.createClient(
+  "https://scmxjahrjhtxlzlficfq.supabase.co",
+  "sb_publishable_I7GOyo-747w2kzp2KYY6Pg_E04IiWrx"
+);
+
+let currentUser;
+let currentRoom;
+let isHost = false;
+
+const params = new URLSearchParams(location.search);
+const code = params.get("code");
+
+async function init() {
+  const { data: sessionData } = await client.auth.getSession();
+
+  if (!sessionData.session) {
+    location.href = "login.html";
+    return;
+  }
+
+  currentUser = sessionData.session.user;
+
+  if (!code) {
+    document.getElementById("message").textContent =
+      "Kein Lobby-Code vorhanden.";
+    return;
+  }
+
+  const { data: room, error } = await client
+    .from("rooms")
+    .select("*")
+    .eq("code", code)
+    .maybeSingle();
+
+  if (error || !room) {
+    document.getElementById("message").textContent =
+      "Lobby nicht gefunden.";
+    return;
+  }
+
+  currentRoom = room;
+  isHost = currentUser.id === room.host_id;
+
+  document.getElementById("roomCode").textContent = room.code;
+
+  const username =
+    currentUser.email?.split("@")[0] || "Spieler";
+
+  const { data: existingMember } = await client
+    .from("room_members")
+    .select("id")
+    .eq("room_id", room.id)
+    .eq("user_id", currentUser.id)
+    .maybeSingle();
+
+  if (!existingMember) {
+    const { error: joinError } = await client
+      .from("room_members")
+      .insert({
+        room_id: room.id,
+        user_id: currentUser.id,
+        username: username
+      });
+
+    if (joinError) {
+      document.getElementById("message").textContent =
+        "Beitritt fehlgeschlagen: " + joinError.message;
+      return;
+    }
+  }
+
+  document.getElementById("startButton").hidden = !isHost;
+
+  await updateMembers();
+  await updateStatus();
+
+  client
+    .channel("lobby-" + room.id)
+    .on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "room_members",
+      filter: "room_id=eq." + room.id
+    }, updateMembers)
+    .on("postgres_changes", {
+      event: "UPDATE",
+      schema: "public",
+      table: "rooms",
+      filter: "id=eq." + room.id
+    }, updateStatus)
+    .subscribe();
+}
+
+async function updateMembers() {
+  const { data, error } = await client
+    .from("room_members")
+    .select("user_id, username")
+    .eq("room_id", currentRoom.id);
+
+  if (error) return;
+
+  const list = document.getElementById("members");
+  list.innerHTML = "";
+
+  data.forEach(member => {
+    const p = document.createElement("p");
+    p.textContent = member.username +
+      (member.user_id === currentRoom.host_id ? " 👑 Host" : "");
+    list.appendChild(p);
+  });
+}
+
+async function updateStatus() {
+  const { data } = await client
+    .from("rooms")
+    .select("selected_game")
+    .eq("id", currentRoom.id)
+    .maybeSingle();
+
+  if (!data) return;
+
+  if (data.selected_game === "zeichnen-raten") {
+    document.getElementById("status").textContent =
+      "Das Spiel wurde gestartet!";
+    document.getElementById("startButton").textContent =
+      "Spiel läuft";
+    document.getElementById("startButton").disabled = true;
+  }
+}
+
+async function startGame() {
+  if (!isHost) return;
+
+  const { error } = await client
+    .from("rooms")
+    .update({ selected_game: "zeichnen-raten" })
+    .eq("id", currentRoom.id);
+
+  if (error) {
+    document.getElementById("message").textContent =
+      "Fehler: " + error.message;
+    return;
+  }
+
+  await updateStatus();
+}
+
+async function leaveLobby() {
+  if (!currentRoom) return;
+
+  if (isHost) {
+    const { error } = await client
+      .from("rooms")
+      .delete()
+      .eq("id", currentRoom.id);
+
+    if (error) {
+      document.getElementById("message").textContent =
+        "Lobby konnte nicht geschlossen werden: " + error.message;
+      return;
+    }
+  } else {
+    const { error } = await client
+      .from("room_members")
+      .delete()
+      .eq("room_id", currentRoom.id)
+      .eq("user_id", currentUser.id);
+
+    if (error) {
+      document.getElementById("message").textContent =
+        "Lobby konnte nicht verlassen werden: " + error.message;
+      return;
+    }
+  }
+
+  location.href = "rooms.html";
+}
+
+init();
+</script>
+
+</body>
+</html>
