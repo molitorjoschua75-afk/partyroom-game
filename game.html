@@ -60,10 +60,8 @@ canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:
 <button id="submitWord">Zeichnen starten</button>
 </div>
 
-<!-- Die Zeichenfläche ist für ALLE sichtbar -->
 <div id="drawingArea" class="hidden">
 <canvas id="canvas" width="1000" height="420"></canvas>
-
 <div id="drawerTools" class="hidden">
 <div class="colors" id="colors"></div>
 <button id="clearCanvas">Leeren</button>
@@ -91,7 +89,7 @@ canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:
 <p id="roundFinished"></p>
 <div id="scoreList"></div>
 <p id="countdown"></p>
-<button id="nextTurn">Nächster Spieler / nächste Runde starten</button>
+<button id="nextTurn">Nächste Runde / nächster Spieler starten</button>
 </section>
 
 <section class="card hidden" id="finished">
@@ -121,10 +119,10 @@ let lastTurnId=null;
 let movingNext=false;
 
 const palette=[
-"#111111","#ffffff","#ff0000","#ff7b00","#ffdd00",
-"#7dff00","#00c853","#00d9b0","#00c8ff","#0066ff",
-"#6633ff","#a000ff","#ff00bb","#ff77bb","#795548",
-"#999999","#555555","#9bffdd","#ffb3b3","#b9a0ff"
+ "#111111","#ffffff","#ff0000","#ff7b00","#ffdd00",
+ "#7dff00","#00c853","#00d9b0","#00c8ff","#0066ff",
+ "#6633ff","#a000ff","#ff00bb","#ff77bb","#795548",
+ "#999999","#555555","#9bffdd","#ffb3b3","#b9a0ff"
 ];
 
 palette.forEach(c=>{
@@ -152,8 +150,6 @@ async function init(){
 
  $("roomInfo").textContent="Raumcode: "+code;
  show("hostSettings",isHost);
- show("nextTurn",isHost);
-
  $("startGame").onclick=startGame;
  $("submitWord").onclick=submitWord;
  $("finishTurn").onclick=finishTurn;
@@ -264,13 +260,8 @@ async function refresh(){
     "Du bist Zuschauer. Rate das geheime Wort!";
 
    show("wordBox",false);
-
-   // WICHTIG: Alle Spieler sehen die Zeichenfläche.
    show("drawingArea",true);
-
-   // Nur der Zeichner bekommt die Zeichenwerkzeuge.
    show("drawerTools",isDrawer);
-
    show("guessArea",!isDrawer);
    show("privateMessages",!isDrawer);
 
@@ -296,19 +287,13 @@ async function refresh(){
 
    await loadScores("scoreList");
 
-   const seconds=Math.max(0,
-    Math.ceil((new Date(session.deadline)-Date.now())/1000));
-
-   $("countdown").textContent=seconds>0?
-    "Automatisch weiter in "+seconds+" Sekunden":
-    "Der nächste Zug kann starten.";
+   $("countdown").textContent=
+    isHost
+    ? "Du bist der Host. Starte den nächsten Zug, wenn alle bereit sind."
+    : "Warte darauf, dass der Host den nächsten Zug startet.";
 
    show("nextTurn",isHost);
    $("nextTurn").textContent="Nächster Spieler / nächste Runde starten";
-
-   if(isHost && seconds===0 && !movingNext){
-    await nextTurn();
-   }
   }
 
   lastPhase=session.phase;
@@ -481,7 +466,6 @@ function stopDrawing(){
  drawing=false;
  last=null;
 }
-
 canvas.addEventListener("pointerup",stopDrawing);
 canvas.addEventListener("pointercancel",stopDrawing);
 canvas.addEventListener("lostpointercapture",stopDrawing);
