@@ -3,15 +3,94 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PartyRoom – Lobby</title>
-  <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-</head>
-<body>
 
-  <main class="lobby">
-    <h1>🎨 PartyRoom</h1>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #160d29;
+      color: white;
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .container {
+      width: 90%;
+      max-width: 450px;
+      padding: 25px;
+      box-sizing: border-box;
+      background: #281747;
+      border-radius: 18px;
+      text-align: center;
+    }
+
+    .game {
+      background: #39245b;
+      padding: 18px;
+      margin-top: 20px;
+      border-radius: 12px;
+      cursor: pointer;
+      border: 2px solid transparent;
+    }
+
+    .game:hover {
+      border-color: #a77aff;
+    }
+
+    button {
+      width: 100%;
+      padding: 14px;
+      margin-top: 12px;
+      border: 0;
+      border-radius: 9px;
+      color: white;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    #startButton {
+      background: #19a653;
+    }
+
+    #startButton:disabled {
+      background: #53665a;
+      cursor: not-allowed;
+    }
+
+    #leaveButton {
+      background: #8955e8;
+    }
+
+    #description {
+      display: none;
+      background: #39245b;
+      padding: 15px;
+      margin-top: 12px;
+      border-radius: 10px;
+      text-align: left;
+    }
+
+    #members {
+      background: #39245b;
+      padding: 12px;
+      border-radius: 10px;
+    }
+
+    #message {
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+
+<body>
+  <main class="container">
+    <h1>🎉 PartyRoom</h1>
     <h2>Deine Lobby</h2>
 
     <p>Lobby-Code: <strong id="roomCode">Lädt...</strong></p>
@@ -20,25 +99,35 @@
     <div id="members">Lädt...</div>
 
     <h3>Spiel auswählen</h3>
-    <div class="game">
-      🎨 Zeichnen und Raten
+
+    <div class="game" onclick="selectGame()">
+      <h2>🎨 Zeichnen und Raten</h2>
+      <p>Hier klicken, um das Spiel anzusehen</p>
     </div>
 
-    <p id="status">Warte auf den Host...</p>
+    <div id="description">
+      <h3>So funktioniert das Spiel:</h3>
+      <p>
+        Ein Spieler bekommt ein geheimes Wort und muss es zeichnen.
+        Die anderen Spieler versuchen, das Wort zu erraten.
+        Wer zuerst richtig rät, bekommt einen Punkt.
+      </p>
+      <p id="hostInfo"></p>
 
-    <button id="startButton" onclick="startGame()" hidden>
-      Spiel starten
-    </button>
-
-    <button onclick="leaveLobby()">
-      Lobby verlassen
-    </button>
+      <button id="startButton" onclick="startGame()" disabled>
+        ▶ Spiel starten
+      </button>
+    </div>
 
     <p id="message"></p>
+
+    <button id="leaveButton" onclick="leaveLobby()">
+      Lobby verlassen
+    </button>
   </main>
 
 <script>
-const client = supabase.createClient(
+const db = supabase.createClient(
   "https://scmxjahrjhtxlzlficfq.supabase.co",
   "sb_publishable_I7GOyo-747w2kzp2KYY6Pg_E04IiWrx"
 );
@@ -46,12 +135,13 @@ const client = supabase.createClient(
 let currentUser;
 let currentRoom;
 let isHost = false;
+let selected = false;
+let redirecting = false;
 
-const params = new URLSearchParams(location.search);
-const code = params.get("code");
+const code = new URLSearchParams(location.search).get("code");
 
 async function init() {
-  const { data: sessionData } = await client.auth.getSession();
+  const { data: sessionData } = await db.auth.getSession();
 
   if (!sessionData.session) {
     location.href = "login.html";
@@ -66,7 +156,7 @@ async function init() {
     return;
   }
 
-  const { data: room, error } = await client
+  const { data: room, error } = await db
     .from("rooms")
     .select("*")
     .eq("code", code)
@@ -86,15 +176,15 @@ async function init() {
   const username =
     currentUser.email?.split("@")[0] || "Spieler";
 
-  const { data: existingMember } = await client
+  const { data: existing } = await db
     .from("room_members")
     .select("id")
     .eq("room_id", room.id)
     .eq("user_id", currentUser.id)
     .maybeSingle();
 
-  if (!existingMember) {
-    const { error: joinError } = await client
+  if (!existing) {
+    const { error: joinError } = await db
       .from("room_members")
       .insert({
         room_id: room.id,
@@ -109,30 +199,33 @@ async function init() {
     }
   }
 
-  document.getElementById("startButton").hidden = !isHost;
+  document.getElementById("hostInfo").textContent = isHost
+    ? "Du bist der Host und kannst das Spiel starten."
+    : "Warte darauf, dass der Host das Spiel startet.";
+
+  if (isHost) {
+    document.getElementById("startButton").disabled = false;
+  }
 
   await updateMembers();
-  await updateStatus();
+  await checkGame();
 
-  client
-    .channel("lobby-" + room.id)
-    .on("postgres_changes", {
-      event: "*",
-      schema: "public",
-      table: "room_members",
-      filter: "room_id=eq." + room.id
-    }, updateMembers)
-    .on("postgres_changes", {
-      event: "UPDATE",
-      schema: "public",
-      table: "rooms",
-      filter: "id=eq." + room.id
-    }, updateStatus)
-    .subscribe();
+  // Aktualisiert Mitglieder und Spielstatus regelmäßig.
+  setInterval(async () => {
+    await updateMembers();
+    await checkGame();
+  }, 2000);
+}
+
+function selectGame() {
+  selected = true;
+  document.getElementById("description").style.display = "block";
 }
 
 async function updateMembers() {
-  const { data, error } = await client
+  if (!currentRoom) return;
+
+  const { data, error } = await db
     .from("room_members")
     .select("user_id, username")
     .eq("room_id", currentRoom.id);
@@ -150,28 +243,14 @@ async function updateMembers() {
   });
 }
 
-async function updateStatus() {
-  const { data } = await client
-    .from("rooms")
-    .select("selected_game")
-    .eq("id", currentRoom.id)
-    .maybeSingle();
-
-  if (!data) return;
-
-  if (data.selected_game === "zeichnen-raten") {
-    document.getElementById("status").textContent =
-      "Das Spiel wurde gestartet!";
-    document.getElementById("startButton").textContent =
-      "Spiel läuft";
-    document.getElementById("startButton").disabled = true;
-  }
-}
-
 async function startGame() {
-  if (!isHost) return;
+  if (!isHost || !selected || redirecting) return;
 
-  const { error } = await client
+  document.getElementById("startButton").disabled = true;
+  document.getElementById("message").textContent =
+    "Spiel wird gestartet ...";
+
+  const { error } = await db
     .from("rooms")
     .update({ selected_game: "zeichnen-raten" })
     .eq("id", currentRoom.id);
@@ -179,28 +258,56 @@ async function startGame() {
   if (error) {
     document.getElementById("message").textContent =
       "Fehler: " + error.message;
+    document.getElementById("startButton").disabled = false;
     return;
   }
 
-  await updateStatus();
+  goToGame();
+}
+
+async function checkGame() {
+  if (!currentRoom || redirecting) return;
+
+  const { data, error } = await db
+    .from("rooms")
+    .select("selected_game")
+    .eq("id", currentRoom.id)
+    .maybeSingle();
+
+  if (error || !data) return;
+
+  if (data.selected_game === "zeichnen-raten") {
+    goToGame();
+  }
+}
+
+function goToGame() {
+  if (redirecting) return;
+  redirecting = true;
+
+  location.href =
+    "game.html?code=" + encodeURIComponent(code);
 }
 
 async function leaveLobby() {
   if (!currentRoom) return;
 
+  document.getElementById("leaveButton").disabled = true;
+
   if (isHost) {
-    const { error } = await client
+    const { error } = await db
       .from("rooms")
       .delete()
       .eq("id", currentRoom.id);
 
     if (error) {
       document.getElementById("message").textContent =
-        "Lobby konnte nicht geschlossen werden: " + error.message;
+        "Fehler beim Schließen: " + error.message;
+      document.getElementById("leaveButton").disabled = false;
       return;
     }
   } else {
-    const { error } = await client
+    const { error } = await db
       .from("room_members")
       .delete()
       .eq("room_id", currentRoom.id)
@@ -208,7 +315,8 @@ async function leaveLobby() {
 
     if (error) {
       document.getElementById("message").textContent =
-        "Lobby konnte nicht verlassen werden: " + error.message;
+        "Fehler beim Verlassen: " + error.message;
+      document.getElementById("leaveButton").disabled = false;
       return;
     }
   }
@@ -218,6 +326,5 @@ async function leaveLobby() {
 
 init();
 </script>
-
 </body>
 </html>
