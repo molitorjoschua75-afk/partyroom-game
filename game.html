@@ -23,7 +23,7 @@ canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:
 .message{padding:7px;border-bottom:1px solid #44345d}
 #wordBox{background:#39255b;padding:15px;border-radius:10px}
 #connection{color:#c3b4dc}
-#countdown{font-size:20px;font-weight:bold}
+#countdown{font-size:28px;font-weight:bold}
 </style>
 </head>
 <body>
@@ -85,11 +85,11 @@ canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:
 </section>
 
 <section class="card hidden" id="results">
-<h2>🏆 Zwischenstand</h2>
+<h2>🏆 Auswertung</h2>
 <p id="roundFinished"></p>
 <div id="scoreList"></div>
 <p id="countdown"></p>
-<button id="nextTurn">Nächste Runde / nächster Spieler starten</button>
+<button id="nextTurn">Nächster Spieler / nächste Runde starten</button>
 </section>
 
 <section class="card hidden" id="finished">
@@ -117,6 +117,8 @@ let channelReady=false;
 let lastPhase="";
 let lastTurnId=null;
 let movingNext=false;
+let resultShown=false;
+let countdownInterval=null;
 
 const palette=[
  "#111111","#ffffff","#ff0000","#ff7b00","#ffdd00",
@@ -136,7 +138,6 @@ palette.forEach(c=>{
 
 async function init(){
  if(!code)throw Error("Raumcode fehlt.");
-
  const {data:{session:s},error:authError}=await db.auth.getSession();
  if(authError)throw authError;
  if(!s)throw Error("Bitte zuerst anmelden.");
@@ -161,7 +162,6 @@ async function init(){
  channel=db.channel("partyroom-game-"+room.id,{
   config:{broadcast:{self:false}}
  });
-
  channel
  .on("broadcast",{event:"stroke"},({payload})=>{
   if(payload && payload.user!==user.id)drawLine(payload);
@@ -172,33 +172,20 @@ async function init(){
  .subscribe(status=>{
   channelReady=status==="SUBSCRIBED";
   $("connection").textContent=channelReady?
-   "🟢 Live-Verbindung aktiv":
-   "🔴 Live-Verbindung: "+status;
+   "🟢 Live-Verbindung aktiv":"🔴 Live-Verbindung: "+status;
  });
-
  await refresh();
  setInterval(refresh,1000);
 }
 
 async function sendLive(event,payload){
- if(!channelReady){
-  $("connection").textContent="🔴 Live-Verbindung nicht bereit";
-  return;
- }
- const result=await channel.send({
-  type:"broadcast",
-  event,
-  payload
- });
- if(result!=="ok"){
-  $("connection").textContent="Übertragungsfehler: "+result;
- }
+ if(!channelReady)return;
+ await channel.send({type:"broadcast",event,payload});
 }
 
 async function startGame(){
  const {error}=await db.rpc("start_party_game",{
-  p_room_id:room.id,
-  p_rounds:Number($("roundCount").value)
+  p_room_id:room.id,p_rounds:Number($("roundCount").value)
  });
  if(error)return alert(error.message);
  await refresh();
@@ -207,11 +194,9 @@ async function startGame(){
 async function refresh(){
  if(refreshing)return;
  refreshing=true;
-
  try{
   const {data,error}=await db.from("game_sessions")
   .select("*").eq("room_id",room.id).maybeSingle();
-
   if(error)throw error;
   if(!data)return;
   session=data;
@@ -223,34 +208,32 @@ async function refresh(){
 
   if(session.phase==="waiting"){
    show("waiting",true);
+   lastPhase="waiting";
    return;
   }
-
   if(session.phase==="finished"){
    await loadScores("finalScores");
+   lastPhase="finished";
    return;
   }
 
   const drawer=session.players[session.current_player_index-1];
   isDrawer=drawer===user.id;
-
-  $("roundLabel").textContent=
-   "Runde "+session.current_round+" / "+session.total_rounds;
+  $("roundLabel").textContent="Runde "+session.current_round+" / "+session.total_rounds;
 
   if(session.phase==="word"){
    $("turnLabel").textContent=isDrawer?
     "Du bist dran! Gib dein geheimes Wort ein.":
     "Ein Mitspieler überlegt sich ein Wort.";
-
    show("wordBox",isDrawer);
    show("drawingArea",false);
    show("drawerTools",false);
    show("guessArea",false);
    show("privateMessages",false);
-
    if(lastPhase!=="word"){
     clearLocalCanvas();
     $("messages").innerHTML="";
+    resultShown=false;
    }
   }
 
@@ -258,46 +241,54 @@ async function refresh(){
    $("turnLabel").textContent=isDrawer?
     "Du zeichnest! Die anderen müssen raten.":
     "Du bist Zuschauer. Rate das geheime Wort!";
-
    show("wordBox",false);
    show("drawingArea",true);
    show("drawerTools",isDrawer);
    show("guessArea",!isDrawer);
    show("privateMessages",!isDrawer);
-
    await loadTurn();
-
    if(turn && turn.id!==lastTurnId){
     lastTurnId=turn.id;
     clearLocalCanvas();
     $("messages").innerHTML="";
+    resultShown=false;
    }
   }
 
   if(session.phase==="results"){
-   show("drawingArea",false);
-   show("wordBox",false);
-   show("guessArea",false);
-   show("privateMessages",false);
-   show("drawerTools",false);
+   await loadTurn();
+   const deadline=new Date(session.deadline).getTime();
+   const remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));
 
-   $("roundFinished").textContent=
-    "Spieler "+session.current_player_index+
-    " von "+session.players.length+" ist fertig.";
-
-   await loadScores("scoreList");
-
-   $("countdown").textContent=
-    isHost
-    ? "Du bist der Host. Starte den nächsten Zug, wenn alle bereit sind."
-    : "Warte darauf, dass der Host den nächsten Zug startet.";
-
-   show("nextTurn",isHost);
-   $("nextTurn").textContent="Nächster Spieler / nächste Runde starten";
+   if(remaining>0){
+    show("results",false);
+    show("gameArea",true);
+    show("drawingArea",true);
+    show("drawerTools",false);
+    show("wordBox",false);
+    show("guessArea",!isDrawer);
+    show("privateMessages",!isDrawer);
+    $("turnLabel").textContent="⏳ Zeit zum Raten!";
+    $("countdown").textContent=remaining+" Sekunden";
+    $("guessFeedback").textContent="";
+    show("countdown",true);
+    startCountdown(deadline);
+   }else{
+    stopCountdown();
+    show("gameArea",false);
+    show("results",true);
+    show("drawingArea",false);
+    show("guessArea",false);
+    show("privateMessages",false);
+    $("roundFinished").textContent="Die 40 Sekunden sind vorbei!";
+    await loadScores("scoreList");
+    $("countdown").textContent=isHost?
+     "Du kannst den nächsten Spieler starten.":
+     "Warte auf den Host.";
+    show("nextTurn",isHost);
+   }
   }
-
   lastPhase=session.phase;
-
  }catch(e){
   $("connection").textContent="Fehler: "+e.message;
  }finally{
@@ -305,16 +296,30 @@ async function refresh(){
  }
 }
 
+function startCountdown(deadline){
+ if(countdownInterval)return;
+ countdownInterval=setInterval(()=>{
+  const remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));
+  $("countdown").textContent=remaining+" Sekunden zum Raten";
+  if(remaining<=0){
+   stopCountdown();
+   refresh();
+  }
+ },250);
+}
+function stopCountdown(){
+ if(countdownInterval){
+  clearInterval(countdownInterval);
+  countdownInterval=null;
+ }
+}
+
 async function loadTurn(){
  const drawer=session.players[session.current_player_index-1];
-
  const {data,error}=await db.from("game_turns")
- .select("id,status")
- .eq("room_id",room.id)
+ .select("id,status").eq("room_id",room.id)
  .eq("round_number",session.current_round)
- .eq("drawer_id",drawer)
- .maybeSingle();
-
+ .eq("drawer_id",drawer).maybeSingle();
  if(error)throw error;
  turn=data;
 }
@@ -322,40 +327,30 @@ async function loadTurn(){
 async function submitWord(){
  const word=$("secretWord").value.trim();
  if(!word)return alert("Bitte gib ein Wort ein.");
-
  const {error}=await db.rpc("submit_secret_word",{
-  p_room_id:room.id,
-  p_word:word
+  p_room_id:room.id,p_word:word
  });
-
  if(error)return alert(error.message);
-
  $("secretWord").value="";
  await refresh();
 }
 
 async function submitGuess(e){
  e.preventDefault();
- if(!turn)return;
-
+ if(!turn || session.phase!=="drawing" && session.phase!=="results")return;
  const guess=$("guessInput").value.trim();
  if(!guess)return;
-
  const {data,error}=await db.rpc("submit_guess",{
-  p_turn_id:turn.id,
-  p_guess:guess
+  p_turn_id:turn.id,p_guess:guess
  });
-
  if(error){
   $("guessFeedback").textContent=error.message;
   return;
  }
-
  const line=document.createElement("div");
  line.className="message";
  line.textContent=guess+" – "+(data.correct?
   "Richtig! +"+data.points+" Punkte":"Falsch");
-
  $("messages").appendChild(line);
  $("guessFeedback").textContent=data.correct?
   "Richtig! +"+data.points+" Punkte":"Leider falsch.";
@@ -364,27 +359,19 @@ async function submitGuess(e){
 
 async function finishTurn(){
  if(!isDrawer)return;
-
- const {error}=await db.rpc("finish_turn",{
-  p_room_id:room.id
- });
-
+ const {error}=await db.rpc("finish_turn",{p_room_id:room.id});
  if(error)return alert(error.message);
  await refresh();
 }
 
 async function nextTurn(){
  if(!isHost || movingNext || session?.phase!=="results")return;
-
  movingNext=true;
  $("nextTurn").disabled=true;
-
  try{
-  const {error}=await db.rpc("continue_party_game",{
-   p_room_id:room.id
-  });
-
+  const {error}=await db.rpc("continue_party_game",{p_room_id:room.id});
   if(error)throw error;
+  stopCountdown();
   await refresh();
  }catch(e){
   alert(e.message);
@@ -395,15 +382,8 @@ async function nextTurn(){
 }
 
 async function loadScores(target){
- const {data,error}=await db.rpc("get_game_scores",{
-  p_room_id:room.id
- });
-
- if(error){
-  $(target).textContent=error.message;
-  return;
- }
-
+ const {data,error}=await db.rpc("get_game_scores",{p_room_id:room.id});
+ if(error){$(target).textContent=error.message;return;}
  $(target).innerHTML="";
  (data||[]).sort((a,b)=>b.points-a.points).forEach((p,i)=>{
   const row=document.createElement("p");
@@ -412,74 +392,43 @@ async function loadScores(target){
  });
 }
 
-// Gemeinsame Zeichenfläche
 const canvas=$("canvas");
 const ctx=canvas.getContext("2d");
-let drawing=false;
-let last=null;
-
+let drawing=false,last=null;
 function getPoint(e){
  const r=canvas.getBoundingClientRect();
- return {
-  x:(e.clientX-r.left)*canvas.width/r.width,
-  y:(e.clientY-r.top)*canvas.height/r.height
- };
+ return{x:(e.clientX-r.left)*canvas.width/r.width,
+ y:(e.clientY-r.top)*canvas.height/r.height};
 }
-
 function drawLine(p){
- ctx.strokeStyle=p.color;
- ctx.lineWidth=5;
- ctx.lineCap="round";
- ctx.lineJoin="round";
- ctx.beginPath();
- ctx.moveTo(p.x1,p.y1);
- ctx.lineTo(p.x2,p.y2);
- ctx.stroke();
+ ctx.strokeStyle=p.color;ctx.lineWidth=5;
+ ctx.lineCap="round";ctx.lineJoin="round";
+ ctx.beginPath();ctx.moveTo(p.x1,p.y1);
+ ctx.lineTo(p.x2,p.y2);ctx.stroke();
 }
-
 canvas.addEventListener("pointerdown",e=>{
  if(!isDrawer || session?.phase!=="drawing" || !channelReady)return;
- drawing=true;
- last=getPoint(e);
+ drawing=true;last=getPoint(e);
  canvas.setPointerCapture(e.pointerId);
 });
-
 canvas.addEventListener("pointermove",async e=>{
  if(!drawing || !isDrawer)return;
-
  const p=getPoint(e);
- const stroke={
-  user:user.id,
-  x1:last.x,
-  y1:last.y,
-  x2:p.x,
-  y2:p.y,
-  color
- };
-
- drawLine(stroke);
- last=p;
+ const stroke={user:user.id,x1:last.x,y1:last.y,x2:p.x,y2:p.y,color};
+ drawLine(stroke);last=p;
  await sendLive("stroke",stroke);
 });
-
-function stopDrawing(){
- drawing=false;
- last=null;
-}
+function stopDrawing(){drawing=false;last=null;}
 canvas.addEventListener("pointerup",stopDrawing);
 canvas.addEventListener("pointercancel",stopDrawing);
 canvas.addEventListener("lostpointercapture",stopDrawing);
 
-function clearLocalCanvas(){
- ctx.clearRect(0,0,canvas.width,canvas.height);
-}
-
+function clearLocalCanvas(){ctx.clearRect(0,0,canvas.width,canvas.height);}
 async function clearCanvas(){
  if(!isDrawer)return;
  clearLocalCanvas();
  await sendLive("clear",{user:user.id});
 }
-
 init().catch(e=>alert(e.message||"Fehler beim Laden"));
 </script>
 </body>
