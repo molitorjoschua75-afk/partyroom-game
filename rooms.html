@@ -3,34 +3,168 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PartyRoom – Räume</title>
-  <link rel="stylesheet" href="style.css">
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #160d29;
+      color: white;
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    .container {
+      width: 90%;
+      max-width: 430px;
+      padding: 25px;
+      box-sizing: border-box;
+      background: #281747;
+      border-radius: 16px;
+      text-align: center;
+    }
+    input, button {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 13px;
+      margin-top: 12px;
+      border: 0;
+      border-radius: 8px;
+    }
+    button {
+      background: #8955e8;
+      color: white;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .room {
+      background: #39245b;
+      border-radius: 10px;
+      padding: 15px;
+      margin-top: 15px;
+    }
+    #message {
+      overflow-wrap: anywhere;
+    }
+  </style>
 </head>
 <body>
+  <main class="container">
+    <h1>🎉 PartyRoom</h1>
+    <h2>Deine Räume</h2>
 
-<header>
-  <h1>PartyRoom</h1>
-  <p>Spiele gemeinsam mit deinen Freunden!</p>
-</header>
+    <button id="createRoom">Raum erstellen</button>
 
-<div class="card">
-  <h2>Raum erstellen</h2>
-  <button onclick="createRoom()">Raum erstellen</button>
-  <p id="createdRoom"></p>
-</div>
+    <div class="room">
+      <h3>Raum beitreten</h3>
+      <input id="roomCode" placeholder="Raumcode eingeben">
+      <button id="joinRoom">Beitreten</button>
+    </div>
 
-<div class="card">
-  <h2>Raum beitreten</h2>
-  <input id="roomCode" placeholder="Raumcode eingeben">
-  <button onclick="joinRoom()">Beitreten</button>
-  <p id="joinMessage"></p>
-</div>
+    <p id="message"></p>
+    <div id="roomInfo"></div>
+    <button id="logout">Abmelden</button>
+  </main>
 
-<p style="text-align:center">
-  <a href="index.html">Zur Startseite</a>
-</p>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    const db = supabase.createClient(
+      "https://scmxjahrjhtxlzlficfq.supabase.co",
+      "sb_publishable_I7GOyo-747w2kzp2KYY6Pg_E04IiWrx"
+    );
 
-<script src="script.js"></script>
+    const message = document.getElementById("message");
+    const roomInfo = document.getElementById("roomInfo");
+
+    async function checkLogin() {
+      const { data } = await db.auth.getSession();
+      if (!data.session) {
+        window.location.href = "login.html";
+      }
+    }
+
+    function makeCode() {
+      return Math.random().toString(36).substring(2, 8).toUpperCase();
+    }
+
+    async function createRoom() {
+      message.textContent = "Raum wird erstellt ...";
+
+      const { data: userData, error: userError } =
+        await db.auth.getUser();
+
+      if (userError || !userData.user) {
+        message.textContent = "Bitte erneut anmelden.";
+        return;
+      }
+
+      const code = makeCode();
+
+      const { error } = await db
+        .from("rooms")
+        .insert({
+          code: code,
+          host_id: userData.user.id
+        });
+
+      if (error) {
+        message.textContent = "Fehler: " + error.message;
+        return;
+      }
+
+      showRoom(code);
+    }
+
+    async function joinRoom() {
+      const code = document.getElementById("roomCode")
+        .value.trim().toUpperCase();
+
+      if (!code) {
+        message.textContent = "Bitte einen Raumcode eingeben.";
+        return;
+      }
+
+      const { data, error } = await db
+        .from("rooms")
+        .select("*")
+        .eq("code", code)
+        .maybeSingle();
+
+      if (error || !data) {
+        message.textContent = "Raum nicht gefunden.";
+        return;
+      }
+
+      showRoom(code);
+    }
+
+    function showRoom(code) {
+      roomInfo.innerHTML = `
+        <div class="room">
+          <h2>Dein Raum</h2>
+          <p>Raumcode:</p>
+          <h1>${code}</h1>
+          <p>Teile diesen Code mit deinen Freunden!</p>
+        </div>
+      `;
+      message.textContent = "";
+    }
+
+    document.getElementById("createRoom")
+      .addEventListener("click", createRoom);
+
+    document.getElementById("joinRoom")
+      .addEventListener("click", joinRoom);
+
+    document.getElementById("logout")
+      .addEventListener("click", async () => {
+        await db.auth.signOut();
+        window.location.href = "login.html";
+      });
+
+    checkLogin();
+  </script>
 </body>
 </html>
