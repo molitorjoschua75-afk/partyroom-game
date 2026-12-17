@@ -1,1 +1,82 @@
 
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PartyRoom – Anmeldung</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>PartyRoom</h1>
+  </header>
+
+  <main class="card">
+    <h2>Willkommen bei PartyRoom</h2>
+
+    <input id="username" type="text" placeholder="Benutzername">
+    <input id="password" type="password" placeholder="Passwort">
+
+    <button id="register">Konto erstellen</button>
+    <button id="login">Anmelden</button>
+
+    <p id="message"></p>
+    <a href="index.html">Zurück zur Startseite</a>
+  </main>
+
+  <script type="module">
+    import { createClient } from
+      "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+    const supabase = createClient(
+      "https://scmxjahrjhtxlzlficfq.supabase.co",
+      "DEIN_PUBLISHABLE_KEY"
+    );
+
+    const username = document.getElementById("username");
+    const password = document.getElementById("password");
+    const message = document.getElementById("message");
+
+    function getEmail(name) {
+      return name.trim().toLowerCase() + "@partyroom.invalid";
+    }
+
+    document.getElementById("register").onclick = async () => {
+      const name = username.value.trim();
+      const pass = password.value;
+
+      if (name.length < 3 || pass.length < 6) {
+        message.textContent =
+          "Benutzername: mindestens 3 Zeichen. Passwort: mindestens 6 Zeichen.";
+        return;
+      }
+
+      const { error } = await supabase.auth.signUp({
+        email: getEmail(name),
+        password: pass
+      });
+
+      message.textContent = error
+        ? error.message
+        : "Konto erstellt! Du kannst dich jetzt anmelden.";
+    };
+
+    document.getElementById("login").onclick = async () => {
+      const name = username.value.trim();
+      const pass = password.value;
+
+      const { error } = await supabase.auth.signInWithPassword({
+        email: getEmail(name),
+        password: pass
+      });
+
+      if (error) {
+        message.textContent = error.message;
+      } else {
+        window.location.href = "rooms.html";
+      }
+    };
+  </script>
+</body>
+</html>
