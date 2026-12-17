@@ -154,6 +154,7 @@ async function init(){
 
  $("roomInfo").textContent="Raumcode: "+code;
  show("hostSettings",isHost);
+
  $("startGame").onclick=startGame;
  $("submitWord").onclick=submitWord;
  $("finishTurn").onclick=finishTurn;
@@ -229,6 +230,7 @@ async function refresh(){
    stopCountdown();
    show("gameArea",false);
    show("results",false);
+
    if(!resultShown){
     await loadScores("finalScores");
     resultShown=true;
@@ -299,7 +301,6 @@ async function refresh(){
    const remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));
 
    if(remaining>0){
-    // Während der Ratezeit bleibt die Spielansicht sichtbar.
     show("gameArea",true);
     show("results",false);
     show("countdown",true);
@@ -310,7 +311,6 @@ async function refresh(){
     show("privateMessages",!isDrawer);
 
     $("turnLabel").textContent="⏳ Zeit zum Raten!";
-    $("countdown").textContent=remaining+" Sekunden zum Raten";
 
     if(currentDeadline!==deadline){
      currentDeadline=deadline;
@@ -350,7 +350,7 @@ async function refresh(){
 }
 
 function startCountdown(deadline){
- stopCountdown();
+ if(countdownInterval)return;
 
  countdownInterval=setInterval(()=>{
   const remaining=Math.max(0,Math.ceil((deadline-Date.now())/1000));
