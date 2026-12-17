@@ -3,100 +3,123 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PartyRoom – Login</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PartyRoom – Anmeldung</title>
   <link rel="stylesheet" href="style.css">
+  <style>
+    body {
+      background: #160d29;
+      color: white;
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+    .login {
+      background: #281747;
+      padding: 30px;
+      border-radius: 15px;
+      width: 85%;
+      max-width: 350px;
+      text-align: center;
+    }
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 13px;
+      margin-top: 12px;
+      border-radius: 8px;
+      border: none;
+    }
+    button {
+      background: #8955e8;
+      color: white;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    #message {
+      overflow-wrap: anywhere;
+      margin-top: 15px;
+    }
+  </style>
 </head>
 <body>
-  <header>
+  <div class="login">
     <h1>PartyRoom</h1>
-  </header>
+    <h2>Anmelden oder Konto erstellen</h2>
 
-  <main class="card">
-    <h2>Willkommen!</h2>
-
-    <input id="username" type="text"
-      placeholder="Benutzername" autocomplete="username">
-
-    <input id="password" type="password"
-      placeholder="Passwort" autocomplete="current-password">
+    <input id="username" placeholder="Benutzername" autocomplete="username">
+    <input id="password" type="password" placeholder="Passwort" autocomplete="current-password">
 
     <button id="register">Konto erstellen</button>
     <button id="login">Anmelden</button>
 
-    <p id="message">Bitte anmelden oder ein Konto erstellen.</p>
-    <a href="index.html">Zurück zur Startseite</a>
-  </main>
+    <p id="message"></p>
+  </div>
 
-  <script type="module">
-    import { createClient } from
-      "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-
-    const supabase = createClient(
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    const client = supabase.createClient(
       "https://scmxjahrjhtxlzlficfq.supabase.co",
       "sb_publishable_I7GOyo-747w2kzp2KYY6Pg_E04IiWrx"
     );
 
-    const username = document.getElementById("username");
-    const password = document.getElementById("password");
     const message = document.getElementById("message");
 
-    function getEmail(name) {
-      return name.trim().toLowerCase() + "@partyroom.invalid";
+    function getEmail(username) {
+      return username.trim().toLowerCase() + "@partyroom.invalid";
     }
 
-    document.getElementById("register").onclick = async () => {
-      const name = username.value.trim();
-      const pass = password.value;
+    async function register() {
+      const username = document.getElementById("username").value.trim();
+      const password = document.getElementById("password").value;
 
-      if (name.length < 3 || pass.length < 6) {
-        message.textContent =
-          "Benutzername mindestens 3 Zeichen, Passwort mindestens 6.";
+      if (username.length < 3 || password.length < 6) {
+        message.textContent = "Benutzername: mindestens 3 Zeichen. Passwort: mindestens 6 Zeichen.";
         return;
       }
 
       message.textContent = "Konto wird erstellt ...";
 
-      try {
-        const { data, error } = await supabase.auth.signUp({
-          email: getEmail(name),
-          password: pass
-        });
+      const { error } = await client.auth.signUp({
+        email: getEmail(username),
+        password: password
+      });
 
-        if (error) throw error;
-
-        message.textContent = data.session
-          ? "Konto erstellt! Du kannst jetzt loslegen."
-          : "Konto erstellt. Prüfe die Supabase-Einstellungen zur E-Mail-Bestätigung.";
-      } catch (error) {
-        message.textContent = "Fehler: " + error.message;
+      if (error) {
+        message.textContent = error.message;
+      } else {
+        message.textContent = "Konto erstellt! Du kannst dich jetzt anmelden.";
       }
-    };
+    }
 
-    document.getElementById("login").onclick = async () => {
-      const name = username.value.trim();
-      const pass = password.value;
+    async function login() {
+      const username = document.getElementById("username").value.trim();
+      const password = document.getElementById("password").value;
 
-      if (!name || !pass) {
-        message.textContent = "Bitte beide Felder ausfüllen.";
+      if (!username || !password) {
+        message.textContent = "Bitte Benutzername und Passwort eingeben.";
         return;
       }
 
       message.textContent = "Anmeldung läuft ...";
 
-      try {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: getEmail(name),
-          password: pass
-        });
+      const { error } = await client.auth.signInWithPassword({
+        email: getEmail(username),
+        password: password
+      });
 
-        if (error) throw error;
-
+      if (error) {
+        message.textContent = error.message;
+      } else {
         window.location.href = "rooms.html";
-      } catch (error) {
-        message.textContent = "Fehler: " + error.message;
       }
-    };
+    }
+
+    document.getElementById("register").addEventListener("click", register);
+    document.getElementById("login").addEventListener("click", login);
   </script>
 </body>
 </html>
