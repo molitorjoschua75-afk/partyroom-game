@@ -1,9 +1,12 @@
-DOCTYPE html>
+
+<!DOCTYPE html>
 <html lang="de">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PartyRoom – Räume</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
   <style>
     body {
       margin: 0;
@@ -15,155 +18,182 @@ DOCTYPE html>
       justify-content: center;
       align-items: center;
     }
+
     .container {
       width: 90%;
       max-width: 430px;
       padding: 25px;
       box-sizing: border-box;
       background: #281747;
-      border-radius: 16px;
+      border-radius: 18px;
       text-align: center;
     }
+
     input, button {
       width: 100%;
       box-sizing: border-box;
-      padding: 13px;
+      padding: 14px;
       margin-top: 12px;
       border: 0;
-      border-radius: 8px;
+      border-radius: 9px;
+      font-size: 16px;
     }
+
+    input {
+      background: white;
+      color: #222;
+    }
+
     button {
       background: #8955e8;
       color: white;
       font-weight: bold;
       cursor: pointer;
     }
-    .room {
-      background: #39245b;
-      border-radius: 10px;
-      padding: 15px;
-      margin-top: 15px;
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: wait;
     }
+
+    .panel {
+      background: #39245b;
+      border-radius: 12px;
+      padding: 15px;
+      margin-top: 20px;
+    }
+
     #message {
       overflow-wrap: anywhere;
     }
   </style>
 </head>
+
 <body>
   <main class="container">
     <h1>🎉 PartyRoom</h1>
     <h2>Deine Räume</h2>
 
-    <button id="createRoom">Raum erstellen</button>
+    <button id="createButton">＋ Raum erstellen</button>
 
-    <div class="room">
+    <div class="panel">
       <h3>Raum beitreten</h3>
-      <input id="roomCode" placeholder="Raumcode eingeben">
-      <button id="joinRoom">Beitreten</button>
+      <input
+        id="roomCode"
+        placeholder="Raumcode eingeben"
+        maxlength="6"
+        autocomplete="off"
+      >
+      <button id="joinButton">Beitreten</button>
     </div>
 
     <p id="message"></p>
-    <div id="roomInfo"></div>
-    <button id="logout">Abmelden</button>
+
+    <button id="logoutButton">Abmelden</button>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script>
-    const db = supabase.createClient(
-      "https://scmxjahrjhtxlzlficfq.supabase.co",
-      "sb_publishable_I7GOyo-747w2kzp2KYY6Pg_E04IiWrx"
-    );
+<script>
+const db = supabase.createClient(
+  "https://scmxjahrjhtxlzlficfq.supabase.co",
+  "sb_publishable_I7GOyo-747w2kzp2KYY6Pg_E04IiWrx"
+);
 
-    const message = document.getElementById("message");
-    const roomInfo = document.getElementById("roomInfo");
+const message = document.getElementById("message");
+const createButton = document.getElementById("createButton");
+const joinButton = document.getElementById("joinButton");
 
-    async function checkLogin() {
-      const { data } = await db.auth.getSession();
-      if (!data.session) {
-        window.location.href = "login.html";
-      }
+async function checkLogin() {
+  const { data, error } = await db.auth.getSession();
+
+  if (error || !data.session) {
+    location.href = "login.html";
+  }
+}
+
+function makeCode() {
+  return Math.random().toString(36)
+    .substring(2, 8).toUpperCase();
+}
+
+function openLobby(code) {
+  location.href = "lobby.html?code=" + encodeURIComponent(code);
+}
+
+async function createRoom() {
+  createButton.disabled = true;
+  message.textContent = "Raum wird erstellt ...";
+
+  try {
+    const { data, error: userError } = await db.auth.getUser();
+
+    if (userError || !data.user) {
+      throw new Error("Bitte melde dich erneut an.");
     }
 
-    function makeCode() {
-      return Math.random().toString(36).substring(2, 8).toUpperCase();
-    }
+    const code = makeCode();
 
-    async function createRoom() {
-      message.textContent = "Raum wird erstellt ...";
-
-      const { data: userData, error: userError } =
-        await db.auth.getUser();
-
-      if (userError || !userData.user) {
-        message.textContent = "Bitte erneut anmelden.";
-        return;
-      }
-
-      const code = makeCode();
-
-      const { error } = await db
-        .from("rooms")
-        .insert({
-          code: code,
-          host_id: userData.user.id
-        });
-
-      if (error) {
-        message.textContent = "Fehler: " + error.message;
-        return;
-      }
-
-      showRoom(code);
-    }
-
-    async function joinRoom() {
-      const code = document.getElementById("roomCode")
-        .value.trim().toUpperCase();
-
-      if (!code) {
-        message.textContent = "Bitte einen Raumcode eingeben.";
-        return;
-      }
-
-      const { data, error } = await db
-        .from("rooms")
-        .select("*")
-        .eq("code", code)
-        .maybeSingle();
-
-      if (error || !data) {
-        message.textContent = "Raum nicht gefunden.";
-        return;
-      }
-
-      showRoom(code);
-    }
-
-    function showRoom(code) {
-      roomInfo.innerHTML = `
-        <div class="room">
-          <h2>Dein Raum</h2>
-          <p>Raumcode:</p>
-          <h1>${code}</h1>
-          <p>Teile diesen Code mit deinen Freunden!</p>
-        </div>
-      `;
-      message.textContent = "";
-    }
-
-    document.getElementById("createRoom")
-      .addEventListener("click", createRoom);
-
-    document.getElementById("joinRoom")
-      .addEventListener("click", joinRoom);
-
-    document.getElementById("logout")
-      .addEventListener("click", async () => {
-        await db.auth.signOut();
-        window.location.href = "login.html";
+    const { error } = await db
+      .from("rooms")
+      .insert({
+        code: code,
+        host_id: data.user.id
       });
 
-    checkLogin();
-  </script>
+    if (error) throw error;
+
+    openLobby(code);
+
+  } catch (error) {
+    message.textContent = "Fehler: " + error.message;
+    createButton.disabled = false;
+  }
+}
+
+async function joinRoom() {
+  joinButton.disabled = true;
+
+  const code = document.getElementById("roomCode")
+    .value.trim().toUpperCase();
+
+  if (!code) {
+    message.textContent = "Bitte gib einen Raumcode ein.";
+    joinButton.disabled = false;
+    return;
+  }
+
+  message.textContent = "Raum wird gesucht ...";
+
+  try {
+    const { data, error } = await db
+      .from("rooms")
+      .select("code")
+      .eq("code", code)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (!data) {
+      throw new Error("Raum nicht gefunden.");
+    }
+
+    openLobby(data.code);
+
+  } catch (error) {
+    message.textContent = error.message;
+    joinButton.disabled = false;
+  }
+}
+
+createButton.addEventListener("click", createRoom);
+joinButton.addEventListener("click", joinRoom);
+
+document.getElementById("logoutButton")
+  .addEventListener("click", async () => {
+    await db.auth.signOut();
+    location.href = "login.html";
+  });
+
+checkLogin();
+</script>
 </body>
 </html>
