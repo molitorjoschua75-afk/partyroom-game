@@ -1,0 +1,302 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PartyRoom – Zeichnen und Raten</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 20px;
+  font-family: Arial, sans-serif;
+  background: #100b20;
+  color: white;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+h1 {
+  color: #b98aff;
+}
+
+.panel {
+  background: #211638;
+  border: 1px solid #49336b;
+  border-radius: 14px;
+  padding: 18px;
+  margin-top: 18px;
+}
+
+button, input, select {
+  padding: 12px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 15px;
+}
+
+button {
+  background: #9255e9;
+  color: white;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+button:hover {
+  background: #a875f2;
+}
+
+input, select {
+  background: #33244c;
+  color: white;
+  border: 1px solid #60478a;
+}
+
+#canvas {
+  display: block;
+  width: 100%;
+  height: 400px;
+  background: white;
+  border-radius: 10px;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.game-layout {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 18px;
+}
+
+#chat {
+  height: 260px;
+  overflow-y: auto;
+  background: #160f27;
+  padding: 10px;
+  border-radius: 8px;
+}
+
+.chat-line {
+  padding: 7px;
+  border-bottom: 1px solid #49336b;
+}
+
+.status {
+  color: #c9a8ff;
+  font-weight: bold;
+}
+
+#word {
+  font-size: 22px;
+  color: #8df0a8;
+  font-weight: bold;
+}
+
+@media(max-width: 750px) {
+  .game-layout {
+    grid-template-columns: 1fr;
+  }
+
+  #canvas {
+    height: 300px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>🎨 Zeichnen und Raten</h1>
+  <button onclick="leaveGame()">Spiel verlassen</button>
+</header>
+
+<div class="panel">
+  <p>Raumcode: <strong id="roomCode">...</strong></p>
+  <p>Runde: <strong id="round">1</strong></p>
+  <p>Spieler: <strong id="players">Lade Spieler...</strong></p>
+  <p class="status" id="status">Warte auf Spielstart...</p>
+</div>
+
+<div class="game-layout">
+
+  <div class="panel">
+    <h2>Zeichenfläche</h2>
+
+    <p id="word">Dein geheimes Wort erscheint hier.</p>
+
+    <canvas id="canvas" width="1000" height="500"></canvas>
+
+    <br>
+
+    <button onclick="clearCanvas()">Leeren</button>
+    <button onclick="setColor('black')">Schwarz</button>
+    <button onclick="setColor('red')">Rot</button>
+    <button onclick="setColor('blue')">Blau</button>
+    <button onclick="setColor('green')">Grün</button>
+
+    <br><br>
+
+    <label>Stiftgröße:</label>
+    <input type="range" min="2" max="25" value="5"
+      id="brushSize">
+  </div>
+
+  <div class="panel">
+    <h2>Dein Rate-Chat</h2>
+
+    <p>Nur du siehst deine Vermutungen.</p>
+
+    <div id="chat"></div>
+
+    <br>
+
+    <input id="guessInput"
+      placeholder="Deine Vermutung..."
+      style="width:100%">
+
+    <br><br>
+
+    <button onclick="sendGuess()" style="width:100%">
+      Raten
+    </button>
+  </div>
+
+</div>
+
+<div class="panel">
+  <h2>Spieler und Punkte</h2>
+  <div id="scoreboard">Noch keine Punkte.</div>
+</div>
+
+<div class="panel" id="hostPanel" hidden>
+  <h2>Host-Steuerung</h2>
+
+  <label>Rundenanzahl:</label>
+
+  <select id="roundCount">
+    <option value="1">1 Runde</option>
+    <option value="2">2 Runden</option>
+    <option value="3">3 Runden</option>
+    <option value="4">4 Runden</option>
+    <option value="5">5 Runden</option>
+    <option value="6">6 Runden</option>
+    <option value="7">7 Runden</option>
+    <option value="8">8 Runden</option>
+    <option value="9">9 Runden</option>
+    <option value="10">10 Runden</option>
+  </select>
+
+  <p id="countdown"></p>
+
+  <button onclick="nextRound()">
+    Nächste Runde starten
+  </button>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const roomCode = params.get("code");
+
+document.getElementById("roomCode").textContent =
+  roomCode || "Kein Raumcode";
+
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let drawing = false;
+let color = "black";
+
+function setColor(newColor) {
+  color = newColor;
+}
+
+function clearCanvas() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+function getPosition(event) {
+  const rect = canvas.getBoundingClientRect();
+
+  return {
+    x: (event.clientX - rect.left) *
+      (canvas.width / rect.width),
+    y: (event.clientY - rect.top) *
+      (canvas.height / rect.height)
+  };
+}
+
+canvas.addEventListener("pointerdown", event => {
+  drawing = true;
+  canvas.setPointerCapture(event.pointerId);
+
+  const pos = getPosition(event);
+  ctx.beginPath();
+  ctx.moveTo(pos.x, pos.y);
+});
+
+canvas.addEventListener("pointermove", event => {
+  if (!drawing) return;
+
+  const pos = getPosition(event);
+
+  ctx.lineWidth =
+    document.getElementById("brushSize").value;
+
+  ctx.lineCap = "round";
+  ctx.strokeStyle = color;
+
+  ctx.lineTo(pos.x, pos.y);
+  ctx.stroke();
+});
+
+canvas.addEventListener("pointerup", () => {
+  drawing = false;
+});
+
+canvas.addEventListener("pointercancel", () => {
+  drawing = false;
+});
+
+function sendGuess() {
+  const input = document.getElementById("guessInput");
+  const guess = input.value.trim();
+
+  if (!guess) return;
+
+  const line = document.createElement("div");
+  line.className = "chat-line";
+  line.textContent = "Du: " + guess;
+
+  document.getElementById("chat").appendChild(line);
+
+  input.value = "";
+}
+
+document.getElementById("guessInput")
+  .addEventListener("keydown", event => {
+    if (event.key === "Enter") sendGuess();
+  });
+
+function nextRound() {
+  alert("Die Rundensteuerung verbinden wir als Nächstes mit Supabase.");
+}
+
+function leaveGame() {
+  location.href = "rooms.html";
+}
+</script>
+
+</body>
+</html>
