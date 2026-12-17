@@ -13,6 +13,7 @@ h1{color:#bd91ff}
 .panel{background:#211638;border:1px solid #49336b;border-radius:14px;padding:17px;margin:15px 0}
 button,input,select{padding:11px;border:0;border-radius:8px;font-size:15px}
 button{background:#9255e9;color:white;font-weight:bold;cursor:pointer;margin:3px}
+button:disabled{opacity:.35;cursor:not-allowed}
 input,select{background:#33244c;color:white;border:1px solid #60478a}
 .green{background:#24a85a}
 .grid{display:grid;grid-template-columns:2fr 1fr;gap:15px}
@@ -20,67 +21,87 @@ input,select{background:#33244c;color:white;border:1px solid #60478a}
 #chat{height:240px;overflow:auto;background:#160f27;padding:10px;border-radius:8px}
 .line{padding:7px;border-bottom:1px solid #49336b}
 .muted{color:#c7badb}
+.palette{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.swatch{width:32px;height:32px;border:2px solid white;border-radius:50%;padding:0}
+.hidden{display:none!important}
 @media(max-width:750px){.grid{grid-template-columns:1fr}#canvas{height:300px}}
 </style>
 </head>
 <body>
 
-<h1>🎨 PartyRoom – Zeichnen und Raten</h1>
+<h1>🎨 PartyRoom</h1>
 
 <div class="panel" id="instructions">
 <h2>📖 Spielanleitung</h2>
 <ol>
-<li>Der Host wählt 1 bis 10 Runden.</li>
+<li>Nur der Host wählt die Rundenzahl und startet.</li>
 <li>Jeder Spieler zeichnet einmal pro Runde.</li>
-<li>Der Zeichner bekommt ein geheimes Wort.</li>
-<li>Alle anderen sehen die Zeichnung live.</li>
-<li>Jeder rät über seinen privaten Chat.</li>
-<li>Rechtschreibfehler werden beim Raten toleriert.</li>
-<li>Nur richtige Rater bekommen Punkte.</li>
-<li>Nach jedem Spielerwechsel geht es weiter.</li>
-<li>Nach jeder Runde erscheint der Punktestand.</li>
-<li>Der Host kann die nächste Runde starten. Sonst startet sie nach 35 Sekunden automatisch.</li>
+<li>Der Zeichner gibt zuerst ein geheimes Wort ein.</li>
+<li>Nur er sieht das Wort.</li>
+<li>Danach zeichnet er. Alle anderen sehen die Zeichnung live.</li>
+<li>Die anderen Spieler raten privat im Chat.</li>
+<li>Rechtschreibfehler werden beim Erkennen toleriert.</li>
+<li>Nur richtige Rater erhalten Punkte.</li>
+<li>Nach jedem Spieler erscheint der nächste Zeichner.</li>
+<li>Nach allen Spielern erscheint der Punktestand.</li>
+<li>Der Host kann die nächste Runde starten. Sonst startet sie nach 35 Sekunden.</li>
 </ol>
 <button class="green" onclick="showSetup()">Verstanden</button>
 </div>
 
-<div class="panel" id="setup" hidden>
+<div class="panel hidden" id="setup">
 <h2>Spiel einstellen</h2>
-<label>Runden:</label>
+<div id="hostSettings" class="hidden">
+<label>Rundenanzahl:</label>
 <select id="roundCount">
-<option>1</option><option>2</option><option selected>3</option>
-<option>4</option><option>5</option><option>6</option>
-<option>7</option><option>8</option><option>9</option><option>10</option>
+<option value="1">1 Runde</option>
+<option value="2">2 Runden</option>
+<option value="3" selected>3 Runden</option>
+<option value="4">4 Runden</option>
+<option value="5">5 Runden</option>
+<option value="6">6 Runden</option>
+<option value="7">7 Runden</option>
+<option value="8">8 Runden</option>
+<option value="9">9 Runden</option>
+<option value="10">10 Runden</option>
 </select>
-<p class="muted">Die Rundeneinstellung wird später vom Host für alle gespeichert.</p>
-<button onclick="enterGame()">Weiter</button>
+<br><br>
+<button class="green" onclick="startGame()">Spiel starten</button>
+</div>
+<p id="notHost" class="muted hidden">Der Host stellt die Runden ein und startet das Spiel.</p>
 </div>
 
 <div class="panel">
 <p>Raumcode: <strong id="roomCode">-</strong></p>
 <p id="connection">Verbindung wird hergestellt ...</p>
 <p id="role">Spieler wird erkannt ...</p>
+<p id="turnInfo">Warte auf den Spielstart ...</p>
 </div>
 
-<div class="grid" id="gameArea" hidden>
+<div id="wordSetup" class="panel hidden">
+<h2>Dein Zug!</h2>
+<p>Gib ein geheimes Wort ein. Nur du kannst es sehen.</p>
+<input id="secretWord" placeholder="Geheimes Wort eingeben">
+<button class="green" onclick="submitWord()">Wort bestätigen</button>
+</div>
+
+<div class="grid hidden" id="gameArea">
 <div class="panel">
 <h2>Zeichenfläche</h2>
-<p id="word">Das geheime Wort wird später zugeteilt.</p>
+<p id="word">Warte auf den Zeichner ...</p>
 <canvas id="canvas" width="1000" height="500"></canvas>
-<br>
-<button onclick="setColor('black')">Schwarz</button>
-<button onclick="setColor('red')">Rot</button>
-<button onclick="setColor('blue')">Blau</button>
-<button onclick="setColor('green')">Grün</button>
-<button onclick="clearCanvas()">Leeren</button>
-<br><br>
+<div id="drawingTools" class="hidden">
+<div class="palette" id="palette"></div>
 <label>Stiftgröße</label>
-<input id="brush" type="range" min="2" max="25" value="5">
+<input id="brush" type="range" min="2" max="30" value="5">
+<br>
+<button onclick="clearCanvas()">Leeren</button>
+</div>
 </div>
 
 <div class="panel">
-<h2>Dein Rate-Chat</h2>
-<p class="muted">Deine Tipps sind nur auf diesem Gerät sichtbar.</p>
+<h2>Rate-Chat</h2>
+<p class="muted">Nur du siehst deine Vermutungen.</p>
 <div id="chat"></div>
 <br>
 <input id="guess" placeholder="Dein Tipp ..." style="width:100%">
@@ -91,197 +112,202 @@ input,select{background:#33244c;color:white;border:1px solid #60478a}
 
 <div class="panel">
 <h2>🏆 Punktestand</h2>
-<p id="scores">Noch keine Punkte.</p>
+<div id="scores">Noch keine Punkte.</div>
 </div>
 
 <script>
-const SUPABASE_URL = "https://scmxjahrjhtxlzlficfq.supabase.co";
-const SUPABASE_KEY = "sb_publishable_I7GOyo-747w2kzp2KYY6Pg_E04IiWrx";
+const URL="https://scmxjahrjhtxlzlficfq.supabase.co";
+const KEY="sb_publishable_I7GOyo-747w2kzp2KYY6Pg_E04IiWrx";
+const db=supabase.createClient(URL,KEY);
+const code=new URLSearchParams(location.search).get("code");
 
-const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+document.getElementById("roomCode").textContent=code||"Fehlt";
 
-const roomCode = new URLSearchParams(location.search).get("code");
-document.getElementById("roomCode").textContent = roomCode || "Fehlt";
+let user=null,room=null,channel=null;
+let isHost=false,isDrawer=false,drawing=false;
+let color="#000000",currentWord="";
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
 
-let currentUser = null;
-let channel = null;
-let drawing = false;
-let color = "black";
-let lastBroadcast = 0;
-let applyingRemote = false;
+const colors=[
+"#000000","#ffffff","#ff0000","#ff7a00",
+"#ffff00","#00c853","#00bcd4","#0066ff",
+"#8e24aa","#ff4da6","#795548","#808080",
+"#ff9999","#99ccff","#bfff00","#663300",
+"#ff00ff","#00ffff","#9999ff","#ffcc99"
+];
 
-const canvas = document.getElementById("canvas");
-const ctx = canvas.getContext("2d");
+function makePalette(){
+ const p=document.getElementById("palette");
+ colors.forEach(c=>{
+  const b=document.createElement("button");
+  b.className="swatch";
+  b.style.background=c;
+  b.title=c;
+  b.onclick=()=>color=c;
+  p.appendChild(b);
+ });
+}
 
 function showSetup(){
-  document.getElementById("instructions").hidden = true;
-  document.getElementById("setup").hidden = false;
+ document.getElementById("instructions").classList.add("hidden");
+ document.getElementById("setup").classList.remove("hidden");
 }
 
-async function enterGame(){
-  const {data,error} = await db.auth.getSession();
+async function init(){
+ const {data}=await db.auth.getSession();
+ if(!data.session){location.href="login.html";return}
+ user=data.session.user;
 
-  if(error || !data.session){
-    alert("Bitte zuerst anmelden.");
-    location.href = "login.html";
-    return;
-  }
+ const {data:r,error}=await db.from("rooms")
+ .select("*").eq("code",code).single();
 
-  currentUser = data.session.user;
+ if(error||!r){alert("Raum nicht gefunden.");return}
+ room=r;
+ isHost=room.host_id===user.id;
 
-  if(!roomCode){
-    alert("Raumcode fehlt.");
-    return;
-  }
+ const {data:m}=await db.from("room_members")
+ .select("user_id").eq("room_id",room.id)
+ .eq("user_id",user.id).maybeSingle();
 
-  const {data:room,error:roomError} = await db
-    .from("rooms")
-    .select("id,host_id")
-    .eq("code",roomCode)
-    .single();
+ if(!m&&!isHost){alert("Du bist kein Mitglied dieses Raums.");return}
 
-  if(roomError || !room){
-    alert("Raum wurde nicht gefunden.");
-    return;
-  }
+ document.getElementById("role").textContent=
+ isHost?"Du bist Host.":"Du bist Mitspieler.";
 
-  const {data:member,error:memberError} = await db
-    .from("room_members")
-    .select("user_id")
-    .eq("room_id",room.id)
-    .eq("user_id",currentUser.id)
-    .maybeSingle();
+ document.getElementById("hostSettings").classList.toggle("hidden",!isHost);
+ document.getElementById("notHost").classList.toggle("hidden",isHost);
 
-  if(memberError || (!member && room.host_id !== currentUser.id)){
-    alert("Du bist kein Mitglied dieses Raums.");
-    return;
-  }
+ document.getElementById("connection").textContent="🟢 Mit Supabase verbunden";
+ channel=db.channel("partyroom-"+room.id,{
+  config:{broadcast:{self:false}}
+ });
 
-  document.getElementById("setup").hidden = true;
-  document.getElementById("instructions").hidden = true;
-  document.getElementById("gameArea").hidden = false;
+ channel.on("broadcast",{event:"drawing"},({payload})=>{
+  if(payload.user_id!==user.id)drawRemote(payload);
+ });
 
-  document.getElementById("role").textContent =
-    room.host_id === currentUser.id ? "Du bist der Host." : "Du bist Mitspieler.";
+ channel.on("broadcast",{event:"clear"},()=>{
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+ });
 
-  connectRealtime();
+ channel.on("broadcast",{event:"turn"},({payload})=>{
+  document.getElementById("turnInfo").textContent=payload.message;
+ });
+
+ channel.subscribe();
 }
 
-function connectRealtime(){
-  channel = db.channel("partyroom-" + roomCode, {
-    config:{broadcast:{self:false}}
-  });
-
-  channel
-    .on("broadcast",{event:"drawing"},({payload})=>{
-      if(payload.user_id === currentUser.id) return;
-      applyRemoteDrawing(payload);
-    })
-    .on("broadcast",{event:"clear"},()=>{
-      applyingRemote = true;
-      ctx.clearRect(0,0,canvas.width,canvas.height);
-      applyingRemote = false;
-    })
-    .subscribe(status=>{
-      document.getElementById("connection").textContent =
-        status === "SUBSCRIBED"
-          ? "🟢 Live verbunden"
-          : "Verbindung: " + status;
-    });
+function enterSetup(){
+ document.getElementById("instructions").classList.add("hidden");
+ document.getElementById("setup").classList.remove("hidden");
 }
 
-function setColor(c){color=c}
+async function startGame(){
+ if(!isHost)return;
 
-function position(e){
-  const r=canvas.getBoundingClientRect();
-  return {
-    x:(e.clientX-r.left)*canvas.width/r.width,
-    y:(e.clientY-r.top)*canvas.height/r.height
-  };
+ const rounds=Number(document.getElementById("roundCount").value);
+
+ const {error}=await db.from("rooms").update({
+  total_rounds:rounds,
+  current_round:1,
+  current_drawer_index:0,
+  game_status:"playing",
+  game_started:true
+ }).eq("id",room.id).eq("host_id",user.id);
+
+ if(error){alert("Start fehlgeschlagen: "+error.message);return}
+
+ document.getElementById("setup").classList.add("hidden");
+ document.getElementById("gameArea").classList.remove("hidden");
+ document.getElementById("turnInfo").textContent="Spiel gestartet.";
+}
+
+async function submitWord(){
+ const input=document.getElementById("secretWord");
+ const word=input.value.trim();
+ if(word.length<2){alert("Bitte ein Wort mit mindestens 2 Zeichen eingeben.");return}
+ currentWord=word;
+ document.getElementById("word").textContent="Geheimes Wort: "+word;
+ document.getElementById("wordSetup").classList.add("hidden");
+ document.getElementById("gameArea").classList.remove("hidden");
+}
+
+function setDrawer(value){
+ isDrawer=value;
+ document.getElementById("drawingTools").classList.toggle("hidden",!isDrawer);
+ if(isDrawer){
+  document.getElementById("wordSetup").classList.remove("hidden");
+  document.getElementById("gameArea").classList.add("hidden");
+  document.getElementById("word").textContent="Dein geheimes Wort";
+ }else{
+  document.getElementById("word").textContent="Warte auf die Zeichnung ...";
+ }
+}
+
+function pos(e){
+ const r=canvas.getBoundingClientRect();
+ return {
+  x:(e.clientX-r.left)*canvas.width/r.width,
+  y:(e.clientY-r.top)*canvas.height/r.height
+ };
 }
 
 canvas.addEventListener("pointerdown",e=>{
-  if(!channel || applyingRemote) return;
-  drawing=true;
-  canvas.setPointerCapture(e.pointerId);
-  const p=position(e);
-  ctx.beginPath();
-  ctx.moveTo(p.x,p.y);
+ if(!isDrawer)return;
+ drawing=true;
+ canvas.setPointerCapture(e.pointerId);
+ const p=pos(e);
+ ctx.beginPath();
+ ctx.moveTo(p.x,p.y);
 });
 
 canvas.addEventListener("pointermove",e=>{
-  if(!drawing || !channel || applyingRemote) return;
-
-  const p=position(e);
-  const size=Number(document.getElementById("brush").value);
-
-  ctx.lineWidth=size;
-  ctx.lineCap="round";
-  ctx.strokeStyle=color;
-  ctx.lineTo(p.x,p.y);
-  ctx.stroke();
-
-  const now=Date.now();
-  if(now-lastBroadcast > 25){
-    lastBroadcast=now;
-    channel.send({
-      type:"broadcast",
-      event:"drawing",
-      payload:{
-        user_id:currentUser.id,
-        x:p.x,y:p.y,
-        color,
-        size,
-        action:"line"
-      }
-    });
-  }
+ if(!drawing||!isDrawer)return;
+ const p=pos(e),size=Number(document.getElementById("brush").value);
+ ctx.lineWidth=size;ctx.lineCap="round";ctx.strokeStyle=color;
+ ctx.lineTo(p.x,p.y);ctx.stroke();
+ channel.send({type:"broadcast",event:"drawing",payload:{
+  user_id:user.id,x:p.x,y:p.y,color,size
+ }});
 });
-
-function applyRemoteDrawing(p){
-  if(p.action !== "line") return;
-  applyingRemote=true;
-  ctx.beginPath();
-  ctx.lineWidth=p.size;
-  ctx.lineCap="round";
-  ctx.strokeStyle=p.color;
-  ctx.moveTo(p.x,p.y);
-  ctx.lineTo(p.x+0.01,p.y+0.01);
-  ctx.stroke();
-  applyingRemote=false;
-}
 
 canvas.addEventListener("pointerup",()=>drawing=false);
 canvas.addEventListener("pointercancel",()=>drawing=false);
 
+function drawRemote(p){
+ ctx.beginPath();
+ ctx.lineWidth=p.size;
+ ctx.lineCap="round";
+ ctx.strokeStyle=p.color;
+ ctx.moveTo(p.x,p.y);
+ ctx.lineTo(p.x+0.01,p.y+0.01);
+ ctx.stroke();
+}
+
 function clearCanvas(){
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  if(channel){
-    channel.send({type:"broadcast",event:"clear",payload:{}});
-  }
+ if(!isDrawer)return;
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ channel.send({type:"broadcast",event:"clear",payload:{}});
 }
 
 function sendGuess(){
-  const input=document.getElementById("guess");
-  const value=input.value.trim();
-  if(!value)return;
-
-  const line=document.createElement("div");
-  line.className="line";
-  line.textContent="Du: "+value;
-  document.getElementById("chat").appendChild(line);
-  input.value="";
+ const input=document.getElementById("guess");
+ const value=input.value.trim();
+ if(!value)return;
+ const line=document.createElement("div");
+ line.className="line";
+ line.textContent="Du: "+value;
+ document.getElementById("chat").appendChild(line);
+ input.value="";
 }
 
 document.getElementById("guess").addEventListener("keydown",e=>{
-  if(e.key==="Enter")sendGuess();
+ if(e.key==="Enter")sendGuess();
 });
 
-async function leaveGame(){
-  if(channel) await db.removeChannel(channel);
-  location.href="rooms.html";
-}
+makePalette();
+init();
 </script>
-
 </body>
 </html>
