@@ -21,7 +21,6 @@ canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:
 .color{width:30px;height:30px;border:2px solid white;border-radius:50%;padding:0}
 #messages{height:180px;overflow:auto;background:#160f27;padding:10px;border-radius:9px}
 .message{padding:7px;border-bottom:1px solid #44345d}
-.muted{color:#c3b4dc}
 #wordBox{background:#39255b;padding:15px;border-radius:10px}
 #timer{font-size:20px;font-weight:bold}
 </style>
@@ -30,6 +29,7 @@ canvas{width:100%;height:420px;background:white;border-radius:10px;touch-action:
 <main>
 <h1>🎨 Zeichnen und Raten</h1>
 <p id="roomInfo">Lade Raum ...</p>
+<p id="connection">Verbinde mit Spiel ...</p>
 
 <section class="card" id="rules">
 <h2>Spielregeln</h2>
@@ -109,9 +109,11 @@ const show=(id,v)=>$(id).classList.toggle("hidden",!v);
 let user,room,session,turn,channel;
 let isHost=false,isDrawer=false;
 let color="#111111";
-let lastPhase="";
 let refreshing=false;
-let countdownInterval=null;
+let channelReady=false;
+let lastPhase="";
+let lastTurnId=null;
+let timerId=null;
 
 const palette=[
 "#111111","#ffffff","#ff0000","#ff7b00","#ffdd00",
@@ -154,24 +156,46 @@ async function init(){
  $("leave").onclick=()=>location.href="lobby.html?code="+encodeURIComponent(code);
  $("guessForm").onsubmit=submitGuess;
 
- channel=db.channel("partyroom-game-"+room.id)
- .on("broadcast",{event:"stroke"},({payload})=>{
-   if(payload.user!==user.id)drawLine(payload);
+ // Alle Spieler benutzen denselben Raum-Kanal.
+ channel=db.channel("partyroom-game-"+room.id,{
+  config:{broadcast:{self:false}}
+ });
+
+ channel
+ .on("broadcast",{event:"stroke"},event=>{
+  const p=event.payload;
+  if(p && p.user!==user.id)drawLine(p);
  })
- .on("broadcast",{event:"clear"},({payload})=>{
-   if(payload.user!==user.id)clearLocalCanvas();
+ .on("broadcast",{event:"clear"},event=>{
+  const p=event.payload;
+  if(p && p.user!==user.id)clearLocalCanvas();
  })
- .subscribe();
+ .subscribe(status=>{
+  channelReady=status==="SUBSCRIBED";
+  $("connection").textContent=channelReady?
+   "🟢 Live-Verbindung aktiv":
+   "🔴 Live-Verbindung: "+status;
+ });
 
  await refresh();
  setInterval(refresh,1200);
 }
-function normalize(s){
- return s.toLocaleLowerCase("de")
- .normalize("NFD")
- .replace(/[\u0300-\u036f]/g,"")
- .replace(/[^a-z0-9]/g,"");
+
+async function sendLive(event,payload){
+ if(!channelReady){
+  $("connection").textContent="🔴 Live-Verbindung nicht bereit";
+  return;
+ }
+ const result=await channel.send({
+  type:"broadcast",
+  event,
+  payload
+ });
+ if(result!=="ok"){
+  $("connection").textContent="Fehler beim Senden: "+result;
+ }
 }
+
 async function startGame(){
  const rounds=Number($("roundCount").value);
  const {error}=await db.rpc("start_party_game",{
@@ -181,14 +205,18 @@ async function startGame(){
  if(error)return alert(error.message);
  await refresh();
 }
+
 async function refresh(){
  if(refreshing)return;
  refreshing=true;
+
  try{
   const {data,error}=await db.from("game_sessions")
   .select("*").eq("room_id",room.id).maybeSingle();
+
   if(error)throw error;
   if(!data)return;
+
   session=data;
 
   show("rules",session.phase==="waiting");
@@ -208,6 +236,7 @@ async function refresh(){
 
   $("roundLabel").textContent=
    "Runde "+session.current_round+" / "+session.total_rounds;
+
   $("turnLabel").textContent=isDrawer?
    "Du bist an der Reihe!":"Ein Mitspieler zeichnet.";
 
@@ -216,6 +245,12 @@ async function refresh(){
    show("drawingArea",false);
    show("guessArea",false);
    show("privateMessages",false);
+
+   if(lastPhase!=="word"){
+    clearLocalCanvas();
+    $("messages").innerHTML="";
+   }
+
    $("turnLabel").textContent=isDrawer?
     "Gib dein geheimes Wort ein.":"Warte auf den Zeichner.";
   }
@@ -225,36 +260,57 @@ async function refresh(){
    show("drawingArea",isDrawer);
    show("guessArea",!isDrawer);
    show("privateMessages",!isDrawer);
+
    await loadTurn();
+
+   if(turn && turn.id!==lastTurnId){
+    lastTurnId=turn.id;
+    clearLocalCanvas();
+    $("messages").innerHTML="";
+   }
   }
 
   if(session.phase==="results"){
    show("drawingArea",false);
    show("guessArea",false);
    show("privateMessages",false);
+
    await loadScores("scoreList");
 
    const seconds=Math.max(0,
     Math.ceil((new Date(session.deadline)-Date.now())/1000));
+
    $("countdown").textContent="Nächster Zug in "+seconds+" Sekunden";
    show("nextTurn",isHost);
-   if(isHost&&seconds===0)await nextTurn();
+
+   if(isHost&&seconds===0){
+    await nextTurn();
+   }
   }
+
+  lastPhase=session.phase;
+
+ }catch(e){
+  $("connection").textContent="Fehler: "+e.message;
  }finally{
   refreshing=false;
  }
 }
+
 async function loadTurn(){
  const drawer=session.players[session.current_player_index-1];
+
  const {data,error}=await db.from("game_turns")
  .select("id,status")
  .eq("room_id",room.id)
  .eq("round_number",session.current_round)
  .eq("drawer_id",drawer)
  .maybeSingle();
+
  if(error)throw error;
  turn=data;
 }
+
 async function submitWord(){
  const word=$("secretWord").value.trim();
  if(!word)return alert("Bitte gib ein Wort ein.");
@@ -263,11 +319,13 @@ async function submitWord(){
   p_room_id:room.id,
   p_word:word
  });
+
  if(error)return alert(error.message);
 
  $("secretWord").value="";
  await refresh();
 }
+
 async function submitGuess(e){
  e.preventDefault();
  if(!turn)return;
@@ -279,41 +337,58 @@ async function submitGuess(e){
   p_turn_id:turn.id,
   p_guess:guess
  });
- if(error)return $("guessFeedback").textContent=error.message;
+
+ if(error){
+  $("guessFeedback").textContent=error.message;
+  return;
+ }
 
  const line=document.createElement("div");
  line.className="message";
  line.textContent=guess+" – "+(data.correct?
   "Richtig! +"+data.points+" Punkte":"Falsch");
+
  $("messages").appendChild(line);
 
  $("guessFeedback").textContent=data.correct?
   "Richtig! +"+data.points+" Punkte":"Leider falsch.";
+
  $("guessInput").value="";
 }
+
 async function finishTurn(){
  const {error}=await db.rpc("finish_turn",{
   p_room_id:room.id
  });
+
  if(error)return alert(error.message);
  await refresh();
 }
+
 async function nextTurn(){
  const fn=session.phase==="results"?
   "continue_party_game":"advance_turn";
+
  const {error}=await db.rpc(fn,{
   p_room_id:room.id
  });
+
  if(error)return alert(error.message);
  await refresh();
 }
+
 async function loadScores(target){
  const {data,error}=await db.rpc("get_game_scores",{
   p_room_id:room.id
  });
- if(error)return $(target).textContent=error.message;
+
+ if(error){
+  $(target).textContent=error.message;
+  return;
+ }
 
  $(target).innerHTML="";
+
  (data||[]).forEach((p,i)=>{
   const row=document.createElement("p");
   row.textContent=(i+1)+". "+p.username+" – "+p.points+" Punkte";
@@ -321,62 +396,82 @@ async function loadScores(target){
  });
 }
 
+// Zeichenfläche
 const canvas=$("canvas");
 const ctx=canvas.getContext("2d");
-let drawing=false,last=null;
+
+let drawing=false;
+let last=null;
 
 function getPoint(e){
  const r=canvas.getBoundingClientRect();
+
  return {
   x:(e.clientX-r.left)*canvas.width/r.width,
   y:(e.clientY-r.top)*canvas.height/r.height
  };
 }
+
 function drawLine(p){
  ctx.strokeStyle=p.color;
  ctx.lineWidth=5;
  ctx.lineCap="round";
+ ctx.lineJoin="round";
  ctx.beginPath();
  ctx.moveTo(p.x1,p.y1);
  ctx.lineTo(p.x2,p.y2);
  ctx.stroke();
 }
+
 canvas.addEventListener("pointerdown",e=>{
  if(!isDrawer||session?.phase!=="drawing")return;
+ if(!channelReady)return;
+
  drawing=true;
  last=getPoint(e);
+ canvas.setPointerCapture(e.pointerId);
 });
-canvas.addEventListener("pointermove",e=>{
+
+canvas.addEventListener("pointermove",async e=>{
  if(!drawing||!isDrawer)return;
+
  const p=getPoint(e);
+
  const stroke={
   user:user.id,
-  x1:last.x,y1:last.y,
-  x2:p.x,y2:p.y,
+  x1:last.x,
+  y1:last.y,
+  x2:p.x,
+  y2:p.y,
   color
  };
+
  drawLine(stroke);
- channel.send({
-  type:"broadcast",
-  event:"stroke",
-  payload:stroke
- });
  last=p;
+
+ await sendLive("stroke",stroke);
 });
-window.addEventListener("pointerup",()=>drawing=false);
+
+function stopDrawing(){
+ drawing=false;
+ last=null;
+}
+
+canvas.addEventListener("pointerup",stopDrawing);
+canvas.addEventListener("pointercancel",stopDrawing);
+canvas.addEventListener("lostpointercapture",stopDrawing);
 
 function clearLocalCanvas(){
  ctx.clearRect(0,0,canvas.width,canvas.height);
 }
-function clearCanvas(){
+
+async function clearCanvas(){
  if(!isDrawer)return;
+
  clearLocalCanvas();
- channel.send({
-  type:"broadcast",
-  event:"clear",
-  payload:{user:user.id}
- });
+ await sendLive("clear",{user:user.id});
 }
+
 init().catch(e=>alert(e.message||"Fehler beim Laden"));
 </script>
 </body>
